@@ -14,7 +14,7 @@ Esta guía resume todo lo técnico y editorial que ya está listo en el proyecto
      - `android/app/src/main/res/values/strings.xml` (`package_name`)
      - Luego ejecutá `npx cap sync android`.
 2. **Nombre en la ficha de Play Store (Marcas registradas):**
-   - El código y las 6 arenas están 100% libres de marcas comerciales.
+   - El código y las 10 arenas están 100% libres de marcas comerciales.
    - En la ficha pública de Play Store conviene usar un título distintivo (por ejemplo **"Neon Rally: Tenis de Mesa Arcade"** o **"Neon Paddle Arena"**) para evitar posibles reclamos automáticos por la palabra genérica *"Pong"*.
 
 ---
@@ -52,7 +52,7 @@ JAVA_HOME=/home/hogar/Android/jdk-21 ANDROID_HOME=/home/hogar/Android/Sdk ./grad
 ```
 
 El archivo listo para subir a Play Console quedará en:
-`android/app/build/outputs/bundle/release/ping-pong-v2.0.0-release.aab`
+`android/app/build/outputs/bundle/release/ping-pong-v2.1.0-release.aab`
 
 ---
 
@@ -76,19 +76,19 @@ El archivo listo para subir a Play Console quedará en:
 - **Capturas de pantalla:** Al menos 4 capturas horizontales (`16:9` o `16:10`) mostrando:
   1. Menú principal con Modo Torneo y perfil XP.
   2. Partido en **Fuego vs. Hielo** con **Pelota Furiosa** y Barra de Poder.
-  3. Cancha **Retro Portátil 89** o **Cyberpunk 2099** con Orbes de Poder.
-  4. Pantalla de **Tienda / Skins** y **Trofeos y Récords**.
+  3. Cancha **Retro Portátil 89** o **Metrópolis Volt** con Orbes de Poder.
+  4. Pantalla de **Tienda / Skins (10 Arenas y 8 Estelas)** y **Trofeos y Récords**.
 
 ---
 
 ## 6. Textos sugeridos para la ficha (Español)
 
 - **Descripción breve (máx. 80 caracteres):**
-  `Tenis de mesa arcade neón: Torneo, 2 jugadores multitáctil, Pelota Furiosa y 6 arenas.`
+  `Tenis de mesa arcade: Torneo, 2J multitáctil, Pelota Furiosa, 8 orbes y 10 arenas.`
 - **Descripción completa:**
   - Partidas rápidas de 2 minutos ideales para jugar de a ratos, 100% sin internet y sin anuncios.
   - **Modo Torneo de 4 rondas** con IA evolutiva y canchas desbloqueables.
   - **Remate (Smash), Barra de Poder y Pelota Furiosa** con efectos visuales y vibración háptica.
-  - **Orbes de Poder en cancha** (Paleta Gigante, Escudo Trasero, +50% Poder y Rival Encogido).
+  - **8 Orbes de Poder activables en cada modo** (Paleta Gigante, Escudo Trasero, Sobrecarga, Rival Encogido, Hielo Rival, Bola Turbo, Curva Fantasma y Orbe Dorado).
   - **2 Jugadores en el mismo teléfono** con control multitáctil independiente.
-  - **Modo Supervivencia**, **Misiones Diarias con racha**, **Tienda de 6 Arenas y 4 Estelas** (gratis con monedas del juego), **8 Trofeos** y **música procedural única por cancha**.
+  - **Modo Supervivencia**, **Misiones Diarias con racha**, **Tienda de 10 Arenas y 8 Estelas** (gratis con monedas del juego), **12 Trofeos** y **música procedural única por cancha**.
