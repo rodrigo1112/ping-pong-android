@@ -1,17 +1,14 @@
 'use strict';
 
 /**
- * NEON PONG — versión móvil Android (Capacitor) optimizada para GPU y batería.
- * - Modo Torneo principal (4 rondas: Cuartos, Semifinal, Final y Gran Campeón)
- *   con escalado de IA, canchas alternadas, skins desbloqueables y guardado local.
- * - Modos secundarios: Partida Rápida (Fácil/Normal/Difícil), 2 Jugadores
- *   local con multitáctil y Supervivencia / Récord (IA acelera cada 5 golpes).
- * - 4 estilos visuales 100% originales sin marcas registradas:
- *   Neón Clásico, Retro Portátil 89, Fuego vs. Hielo y Cyberpunk 2099.
- * - Música procedural distinta por cancha (Web Audio API) con desconexión
- *   limpia de nodos y controles independientes de Música y SFX.
- * - Protección térmica: fondos y sprites pre-renderizados en offscreen canvas,
- *   cero shadowBlur en runtime, tope estricto a 60 FPS y DPR <= 1.5.
+ * NEON PONG v2.0 — Edición Play Store optimizada para sesiones cortas y alta retención.
+ * - Modo Torneo principal (4 rondas) + Partida Rápida + 2 Jugadores (multitáctil) + Supervivencia.
+ * - 6 Arenas 100% originales sin marcas registradas (4 por Torneo + 2 en Tienda) y 4 Estelas.
+ * - Remate (Smash), Barra de Poder (+34%), Súper Golpe ("Pelota Furiosa"), Orbes de Poder,
+ *   Hit-Stop, ondas de choque, combo/fiebre en cancha y vibración háptica configurable.
+ * - Misiones Diarias offline con racha de días, Monedas Neón, Niveles/Rangos XP y 8 Trofeos.
+ * - Música procedural (6 pistas originales Web Audio API) sin fugas + controles Música/SFX.
+ * - Optimización térmica: fondos/sprites en offscreen canvas, cero shadowBlur, 60 FPS, DPR <= 1.5.
  */
 (() => {
   // ==========================================================
@@ -21,6 +18,8 @@
   const H = 600;
   const PADDLE_W = 14;
   const PADDLE_H = 100;
+  const PADDLE_BIG_H = 142;
+  const PADDLE_SMALL_H = 72;
   const PADDLE_MARGIN = 28;
   const BALL_R = 8;
   const QUICK_WIN_SCORE = 7;
@@ -57,10 +56,15 @@
   const FURIOUS_MAX_SPEED = 1660;
   const FURIOUS_CURVE_ACCEL = 165;
   const FURIOUS_EMBER_INTERVAL = 0.016;
-  const SERVE_MAX_ANGLE = 0.30; // asegura >= 95% velocidad horizontal en saques
+  const SERVE_MAX_ANGLE = 0.30; // >= 95% velocidad horizontal en saques
 
-  // Modo Supervivencia
+  // Modo Supervivencia y Orbes de Poder
   const SURVIVAL_HITS_PER_LEVEL = 5;
+  const ORB_RADIUS = 18;
+  const ORB_SPAWN_MIN = 6.5;
+  const ORB_SPAWN_MAX = 10.0;
+  const ORB_BIG_DURATION = 7.5;
+  const ORB_SHRINK_DURATION = 6.5;
 
   // Persistencia localStorage
   const STORAGE_KEYS = {
@@ -73,18 +77,15 @@
     unlockedSkins: 'neonpong-unlocked-skins',
     equippedSkin: 'neonpong-equipped-skin',
     tournamentUseSkin: 'neonpong-tournament-use-skin',
+    unlockedTrails: 'neonpong-unlocked-trails',
+    equippedTrail: 'neonpong-equipped-trail',
     records: 'neonpong-records',
     trophies: 'neonpong-trophies',
+    profile: 'neonpong-profile',
+    daily: 'neonpong-daily',
+    settings: 'neonpong-settings',
+    onboarded: 'neonpong-onboarded',
   };
-
-  // Trofeos desbloqueables
-  const TROPHIES = [
-    { id: 'first_champion', name: 'Primer Campeón', desc: 'Ganá 1 torneo completo', icon: '★', metric: 'tournamentsWon', target: 1 },
-    { id: 'clean_sheet', name: 'Valla Invicta', desc: 'Ganá un partido sin recibir ningún punto', icon: '◆', metric: 'cleanSheet', target: 1 },
-    { id: 'unstoppable', name: 'Imparable', desc: 'Conseguí una racha de 5 victorias seguidas', icon: '⚡', metric: 'bestWinStreak', target: 5 },
-    { id: 'total_fury', name: 'Furia Total', desc: 'Conectá 10 Súper Golpes acumulados', icon: '▲', metric: 'totalSuperShots', target: 10 },
-    { id: 'ping_pong_legend', name: 'Leyenda del Ping Pong', desc: 'Ganá 3 torneos completos', icon: '♛', metric: 'tournamentsWon', target: 3 },
-  ];
 
   const MODES = {
     TOURNAMENT: 'tournament',
@@ -99,9 +100,10 @@
   const FRAME_TOLERANCE = 1.0;
   const MAX_DPR = 1.5;
   const SPRITE_SCALE = 1.5;
-  const MAX_PARTICLES = 64;
-  const TRAIL_LENGTH = 12;
-  const MAX_CALLOUTS = 3;
+  const MAX_PARTICLES = 72;
+  const TRAIL_LENGTH = 14;
+  const MAX_CALLOUTS = 4;
+  const MAX_RINGS = 8;
 
   const COLOR_IDX_PLAYER = 0;
   const COLOR_IDX_AI = 1;
@@ -110,9 +112,9 @@
   const COLOR_IDX_SMASH_RED = 4;
 
   // ==========================================================
-  //  Definición de 4 Skins / Canchas (100% libres de copyright)
+  //  6 Skins / Canchas (100% libres de copyright) y 4 Estelas
   // ==========================================================
-  const SKIN_ORDER = ['neon', 'retro89', 'fireice', 'cyber2099'];
+  const SKIN_ORDER = ['neon', 'retro89', 'fireice', 'cyber2099', 'synthsunset', 'matrixgrid'];
 
   const SKINS = {
     neon: {
@@ -120,6 +122,7 @@
       name: 'Neón Clásico',
       arenaTitle: 'Arena Neón',
       themeColor: '#0b0f19',
+      price: 0,
       unlockHint: 'Desbloqueada desde el inicio',
       styleDesc: 'Fondo nocturno con líneas cian y magenta',
       pixelated: false,
@@ -138,7 +141,7 @@
       digitStrokeOuter: 'rgba(167, 139, 250, 0.16)',
       digitStrokeMid: 'rgba(167, 139, 250, 0.34)',
       digitStrokeInner: 'rgba(237, 233, 254, 0.75)',
-      serveText: 'rgba(226, 232, 240, 0.7)',
+      serveText: 'rgba(226, 232, 240, 0.72)',
       calloutStroke: 'rgba(11, 15, 25, 0.88)',
       particles: ['#22d3ee', '#f472b6', '#a78bfa', '#fb923c', '#ef4444'],
     },
@@ -147,8 +150,9 @@
       name: 'Retro Portátil 89',
       arenaTitle: 'Retro Portátil 89',
       themeColor: '#8bac0f',
+      price: 0,
       unlockHint: 'Ganá la Ronda 2 (Semifinal) del Torneo',
-      styleDesc: 'Paleta verde oliva monocromática estilo portátil de 8 bits',
+      styleDesc: 'Paleta verde oliva monocromática estilo 8 bits',
       pixelated: true,
       previewBg: 'linear-gradient(90deg, #9bbc0f 0%, #8bac0f 50%, #9bbc0f 100%)',
       playerColor: '#0f380f',
@@ -174,6 +178,7 @@
       name: 'Fuego vs. Hielo',
       arenaTitle: 'Fuego vs. Hielo',
       themeColor: '#13090c',
+      price: 0,
       unlockHint: 'Ganá la Ronda 3 (Final) del Torneo',
       styleDesc: 'Mitad izquierda volcánica y mitad derecha glacial',
       pixelated: false,
@@ -201,8 +206,9 @@
       name: 'Cyberpunk 2099',
       arenaTitle: 'Cyberpunk 2099',
       themeColor: '#100720',
+      price: 0,
       unlockHint: 'Ganá el Torneo completo (Ronda 4)',
-      styleDesc: 'Violeta nocturno, amarillo eléctrico, cian y grilla geométrica',
+      styleDesc: 'Violeta nocturno, amarillo eléctrico y grilla geométrica',
       pixelated: false,
       previewBg: 'linear-gradient(90deg, #1b0b38 0%, #2e1065 50%, #0f172a 100%)',
       playerColor: '#facc15',
@@ -223,10 +229,98 @@
       calloutStroke: 'rgba(16, 7, 32, 0.92)',
       particles: ['#facc15', '#06b6d4', '#e879f9', '#fb923c', '#ef4444'],
     },
+    synthsunset: {
+      id: 'synthsunset',
+      name: 'Atardecer Synth',
+      arenaTitle: 'Atardecer Synth',
+      themeColor: '#1c0b24',
+      price: 300,
+      unlockHint: 'Comprá en Tienda por 300 ◈',
+      styleDesc: 'Horizonte retro violeta, sol dorado y líneas coral',
+      pixelated: false,
+      previewBg: 'linear-gradient(90deg, #3b0764 0%, #9d174d 50%, #f59e0b 100%)',
+      playerColor: '#fb7185',
+      aiColor: '#fbbf24',
+      ballColor: '#fff1f2',
+      ballGlowInner: '#fecdd3',
+      ballGlowMid: 'rgba(251, 113, 133, 0.58)',
+      ballGlowOuter: 'rgba(251, 191, 36, 0.26)',
+      ballGlowFade: 'rgba(251, 191, 36, 0)',
+      trailInner: 'rgba(254, 205, 211, 0.95)',
+      trailMid: 'rgba(251, 113, 133, 0.5)',
+      trailFade: 'rgba(251, 191, 36, 0)',
+      digitFill: '#fbbf24',
+      digitStrokeOuter: 'rgba(251, 113, 133, 0.24)',
+      digitStrokeMid: 'rgba(251, 191, 36, 0.36)',
+      digitStrokeInner: '#fff1f2',
+      serveText: 'rgba(255, 241, 242, 0.82)',
+      calloutStroke: 'rgba(28, 11, 36, 0.9)',
+      particles: ['#fb7185', '#fbbf24', '#f472b6', '#fb923c', '#ef4444'],
+    },
+    matrixgrid: {
+      id: 'matrixgrid',
+      name: 'Matriz Esmeralda',
+      arenaTitle: 'Matriz Esmeralda',
+      themeColor: '#031008',
+      price: 450,
+      unlockHint: 'Comprá en Tienda por 450 ◈',
+      styleDesc: 'Terminal digital fósforo verde y pulsos esmeralda',
+      pixelated: false,
+      previewBg: 'linear-gradient(90deg, #021409 0%, #064e3b 50%, #021409 100%)',
+      playerColor: '#22c55e',
+      aiColor: '#84cc16',
+      ballColor: '#dcfce7',
+      ballGlowInner: '#bbf7d0',
+      ballGlowMid: 'rgba(34, 197, 94, 0.6)',
+      ballGlowOuter: 'rgba(132, 204, 22, 0.24)',
+      ballGlowFade: 'rgba(132, 204, 22, 0)',
+      trailInner: 'rgba(187, 247, 208, 0.95)',
+      trailMid: 'rgba(34, 197, 94, 0.48)',
+      trailFade: 'rgba(34, 197, 94, 0)',
+      digitFill: '#4ade80',
+      digitStrokeOuter: 'rgba(34, 197, 94, 0.2)',
+      digitStrokeMid: 'rgba(132, 204, 22, 0.35)',
+      digitStrokeInner: '#dcfce7',
+      serveText: 'rgba(220, 252, 231, 0.8)',
+      calloutStroke: 'rgba(3, 16, 8, 0.92)',
+      particles: ['#22c55e', '#84cc16', '#10b981', '#fb923c', '#ef4444'],
+    },
+  };
+
+  const TRAIL_ORDER = ['classic', 'prism', 'pixel', 'gold'];
+  const TRAILS = {
+    classic: {
+      id: 'classic',
+      name: 'Estela Clásica',
+      price: 0,
+      desc: 'Se adapta automáticamente a los colores de la cancha activa',
+      previewBg: 'linear-gradient(90deg, #0b0f19, #22d3ee, #f472b6)',
+    },
+    prism: {
+      id: 'prism',
+      name: 'Prisma Neón',
+      price: 150,
+      desc: 'Destellos multicolores vibrantes en cada rebote',
+      previewBg: 'linear-gradient(90deg, #22d3ee, #a78bfa, #f472b6, #facc15)',
+    },
+    pixel: {
+      id: 'pixel',
+      name: 'Cubos 8-Bit',
+      price: 200,
+      desc: 'Estela geométrica de píxeles sólidos estilo arcade',
+      previewBg: 'repeating-linear-gradient(90deg, #22d3ee 0 12px, #0b0f19 12px 20px)',
+    },
+    gold: {
+      id: 'gold',
+      name: 'Polvo Dorado',
+      price: 350,
+      desc: 'Estela luminosa dorada reservada para campeones',
+      previewBg: 'linear-gradient(90deg, #422006, #f59e0b, #fef08a)',
+    },
   };
 
   // ==========================================================
-  //  Torneo de 4 Rondas con escalado lógico de IA
+  //  Torneo, Dificultades, Trofeos, Rangos y Misiones Diarias
   // ==========================================================
   const TOURNAMENT_ROUNDS = [
     {
@@ -277,12 +371,78 @@
     hard:   { label: 'DIFÍCIL', maxSpeed: 570, accel: 4200, reaction: 0.10, error: 24, edgeAim: 0.70, wallAnticipation: 1.0, mistakeChance: 0.05 },
   };
 
+  const TROPHIES = [
+    { id: 'first_champion', name: 'Primer Campeón', desc: 'Ganá 1 torneo completo', icon: '★', metric: 'tournamentsWon', target: 1 },
+    { id: 'clean_sheet', name: 'Valla Invicta', desc: 'Ganá un partido sin recibir ningún punto', icon: '◆', metric: 'cleanSheet', target: 1 },
+    { id: 'unstoppable', name: 'Imparable', desc: 'Conseguí una racha de 5 victorias seguidas', icon: '⚡', metric: 'bestWinStreak', target: 5 },
+    { id: 'total_fury', name: 'Furia Total', desc: 'Conectá 10 Súper Golpes acumulados', icon: '▲', metric: 'totalSuperShots', target: 10 },
+    { id: 'ping_pong_legend', name: 'Leyenda del Ping Pong', desc: 'Ganá 3 torneos completos', icon: '♛', metric: 'tournamentsWon', target: 3 },
+    { id: 'rally_master', name: 'Maestro del Peloteo', desc: 'Lográ un peloteo de 20 golpes en un punto', icon: '∞', metric: 'maxRally', target: 20 },
+    { id: 'collector', name: 'Coleccionista', desc: 'Desbloqueá las 6 canchas/skins', icon: '◈', metric: 'skinsCount', target: 6 },
+    { id: 'daily_hero', name: 'Constancia Neón', desc: 'Completá las 3 Misiones Diarias en un día', icon: '☀', metric: 'dailyComplete', target: 1 },
+  ];
+
+  const MISSION_POOL = [
+    { id: 'smash', title: 'Conectá 6 golpes Smash', target: 6, reward: 80 },
+    { id: 'furious', title: 'Lanzá 2 Pelotas Furiosas', target: 2, reward: 100 },
+    { id: 'wins', title: 'Ganá 2 partidos', target: 2, reward: 120 },
+    { id: 'points', title: 'Anotá 15 puntos totales', target: 15, reward: 80 },
+    { id: 'rally', title: 'Lográ un peloteo de 10 golpes', target: 10, reward: 90, isPeak: true },
+    { id: 'orbs', title: 'Recogé 3 Orbes de Poder', target: 3, reward: 85 },
+    { id: 'matches', title: 'Jugá 3 partidas completas', target: 3, reward: 90 },
+  ];
+
+  const ORB_TYPES = [
+    { type: 'big', symbol: '+', color: '#22c55e', label: '¡PALETA GIGANTE!' },
+    { type: 'shield', symbol: '◆', color: '#38bdf8', label: '¡ESCUDO ACTIVO!' },
+    { type: 'charge', symbol: '⚡', color: '#facc15', label: '¡+50% PODER!' },
+    { type: 'shrink', symbol: '−', color: '#f472b6', label: '¡RIVAL ENCOGIDO!' },
+  ];
+
+  function getRankTitle(level) {
+    if (level >= 16) return 'Leyenda Neón';
+    if (level >= 12) return 'As de la Mesa';
+    if (level >= 8) return 'Maestro Neón';
+    if (level >= 5) return 'Competidor';
+    if (level >= 3) return 'Aficionado';
+    return 'Novato';
+  }
+
+  function xpForLevel(level) {
+    return 100 + Math.max(0, level - 1) * 45;
+  }
+
   // ==========================================================
   //  Utilidades
   // ==========================================================
   const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
   const rand = (min, max) => min + Math.random() * (max - min);
   const midiToFreq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+
+  function getTodayKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function getYesterdayKey() {
+    const d = new Date(Date.now() - 86400000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function hashDateSeed(dateKey) {
+    let h = 2166136261;
+    for (let i = 0; i < dateKey.length; i++) {
+      h ^= dateKey.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
 
   function drawRoundedRectPath(targetCtx, x, y, w, h, r) {
     targetCtx.beginPath();
@@ -322,11 +482,9 @@
     g.translate(BG_PAD, BG_PAD);
 
     if (skinId === 'retro89') {
-      // Fondo monocromo LCD verde oliva con matriz de píxeles
       g.fillStyle = '#9bbc0f';
       g.fillRect(-BG_PAD, -BG_PAD, W + BG_PAD * 2, H + BG_PAD * 2);
 
-      // Rejilla LCD sutil estilo pantalla portátil clásica
       g.strokeStyle = 'rgba(139, 172, 15, 0.55)';
       g.lineWidth = 1;
       g.beginPath();
@@ -334,7 +492,6 @@
       for (let y = 0; y <= H; y += 20) { g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); }
       g.stroke();
 
-      // Marco interior pixelado
       g.fillStyle = '#8bac0f';
       g.fillRect(0, 0, W, 10);
       g.fillRect(0, H - 10, W, 10);
@@ -342,7 +499,6 @@
       g.fillRect(0, 0, W, 4);
       g.fillRect(0, H - 4, W, 4);
 
-      // Emblema cuadrado pixelado en el centro
       g.strokeStyle = '#8bac0f';
       g.lineWidth = 6;
       g.strokeRect(W / 2 - 64, H / 2 - 64, 128, 128);
@@ -350,23 +506,18 @@
       g.lineWidth = 3;
       g.strokeRect(W / 2 - 52, H / 2 - 52, 104, 104);
 
-      // Línea central de bloques pixelados
       g.fillStyle = '#306230';
       for (let y = 14; y < H - 14; y += 28) {
         g.fillRect(W / 2 - 4, y, 8, 16);
       }
 
-      // Puntos decorativos en las esquinas
       g.fillStyle = '#0f380f';
       const corners = [[12, 12], [W - 20, 12], [12, H - 20], [W - 20, H - 20]];
-      for (let i = 0; i < corners.length; i++) {
-        g.fillRect(corners[i][0], corners[i][1], 8, 8);
-      }
+      for (let i = 0; i < corners.length; i++) g.fillRect(corners[i][0], corners[i][1], 8, 8);
       return c;
     }
 
     if (skinId === 'fireice') {
-      // Mitad izquierda volcánica (fuego)
       const fireGrad = g.createLinearGradient(0, 0, W / 2, H);
       fireGrad.addColorStop(0, '#230906');
       fireGrad.addColorStop(0.55, '#190809');
@@ -374,7 +525,6 @@
       g.fillStyle = fireGrad;
       g.fillRect(-BG_PAD, -BG_PAD, W / 2 + BG_PAD, H + BG_PAD * 2);
 
-      // Mitad derecha glacial (hielo)
       const iceGrad = g.createLinearGradient(W / 2, 0, W, H);
       iceGrad.addColorStop(0, '#0b1424');
       iceGrad.addColorStop(0.55, '#071c30');
@@ -382,7 +532,6 @@
       g.fillStyle = iceGrad;
       g.fillRect(W / 2, -BG_PAD, W / 2 + BG_PAD, H + BG_PAD * 2);
 
-      // Resplandor ambiental en bordes laterales
       const leftGlow = g.createRadialGradient(0, H / 2, 20, 0, H / 2, 340);
       leftGlow.addColorStop(0, 'rgba(249, 115, 22, 0.16)');
       leftGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
@@ -395,32 +544,27 @@
       g.fillStyle = rightGlow;
       g.fillRect(W / 2, 0, W / 2, H);
 
-      // Trama volcánica izquierda (diagonales cálidas)
       g.strokeStyle = 'rgba(251, 146, 60, 0.065)';
       g.lineWidth = 1;
       g.beginPath();
       for (let i = -H; i < W / 2; i += 44) {
         g.moveTo(Math.max(0, i), Math.max(0, -i));
         const endX = Math.min(W / 2, i + H);
-        const endY = endX - i;
-        g.lineTo(endX, endY);
+        g.lineTo(endX, endX - i);
       }
       g.stroke();
 
-      // Trama cristalina derecha (diagonales glaciales opuestas)
       g.strokeStyle = 'rgba(56, 189, 248, 0.07)';
       g.beginPath();
       for (let i = W / 2; i < W + H; i += 44) {
         const startX = Math.min(W, i);
         const startY = Math.max(0, i - W);
         const endX = Math.max(W / 2, i - H);
-        const endY = startY + (startX - endX);
         g.moveTo(startX, startY);
-        g.lineTo(endX, endY);
+        g.lineTo(endX, startY + (startX - endX));
       }
       g.stroke();
 
-      // Semicírculos enfrentados en el centro
       g.lineWidth = 3;
       g.strokeStyle = 'rgba(249, 115, 22, 0.42)';
       g.beginPath();
@@ -432,7 +576,6 @@
       g.arc(W / 2, H / 2, 72, -Math.PI * 0.5, Math.PI * 0.5);
       g.stroke();
 
-      // Grieta central Fuego/Hielo
       for (let y = 8; y < H; y += 34) {
         g.fillStyle = 'rgba(249, 115, 22, 0.42)';
         g.fillRect(W / 2 - 3, y, 3, 18);
@@ -440,7 +583,6 @@
         g.fillRect(W / 2, y, 3, 18);
       }
 
-      // Bordes superior e inferior divididos
       g.fillStyle = 'rgba(249, 115, 22, 0.45)';
       g.fillRect(0, 0, W / 2, 3);
       g.fillRect(0, H - 3, W / 2, 3);
@@ -451,7 +593,6 @@
     }
 
     if (skinId === 'cyber2099') {
-      // Violeta nocturno profundo
       const bgGrad = g.createLinearGradient(0, 0, 0, H);
       bgGrad.addColorStop(0, '#14082a');
       bgGrad.addColorStop(0.5, '#0e061d');
@@ -459,7 +600,6 @@
       g.fillStyle = bgGrad;
       g.fillRect(-BG_PAD, -BG_PAD, W + BG_PAD * 2, H + BG_PAD * 2);
 
-      // Grilla geométrica ortogonal + rombos sutiles
       g.strokeStyle = 'rgba(6, 182, 212, 0.065)';
       g.lineWidth = 1;
       g.beginPath();
@@ -480,7 +620,6 @@
       }
       g.stroke();
 
-      // Emblema central romboidal cyberpunk
       g.strokeStyle = 'rgba(250, 204, 21, 0.24)';
       g.lineWidth = 2;
       g.beginPath();
@@ -500,7 +639,6 @@
       g.closePath();
       g.stroke();
 
-      // Línea central segmentada eléctrico-cian
       g.save();
       g.strokeStyle = 'rgba(250, 204, 21, 0.34)';
       g.lineWidth = 3;
@@ -511,7 +649,6 @@
       g.stroke();
       g.restore();
 
-      // Escuadras HUD geométricas en las 4 esquinas
       g.strokeStyle = 'rgba(250, 204, 21, 0.42)';
       g.lineWidth = 2.5;
       g.beginPath();
@@ -525,10 +662,101 @@
       g.moveTo(W - 42, H - 14); g.lineTo(W - 14, H - 14); g.lineTo(W - 14, H - 42);
       g.stroke();
 
-      // Bordes superior amarillo eléctrico e inferior cian neón
       g.fillStyle = 'rgba(250, 204, 21, 0.45)';
       g.fillRect(0, 0, W, 3);
       g.fillStyle = 'rgba(6, 182, 212, 0.45)';
+      g.fillRect(0, H - 3, W, 3);
+      return c;
+    }
+
+    if (skinId === 'synthsunset') {
+      const sky = g.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#180624');
+      sky.addColorStop(0.55, '#2b0b38');
+      sky.addColorStop(1, '#3d1035');
+      g.fillStyle = sky;
+      g.fillRect(-BG_PAD, -BG_PAD, W + BG_PAD * 2, H + BG_PAD * 2);
+
+      // Sol retro en el centro con franjas horizontales
+      const sunGrad = g.createLinearGradient(W / 2, H / 2 - 90, W / 2, H / 2 + 90);
+      sunGrad.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
+      sunGrad.addColorStop(0.6, 'rgba(251, 113, 133, 0.20)');
+      sunGrad.addColorStop(1, 'rgba(192, 38, 211, 0.14)');
+      g.fillStyle = sunGrad;
+      g.beginPath();
+      g.arc(W / 2, H / 2, 92, 0, Math.PI * 2);
+      g.fill();
+
+      g.fillStyle = '#260a34';
+      for (let sy = H / 2 + 12; sy < H / 2 + 90; sy += 16) {
+        g.fillRect(W / 2 - 96, sy, 192, 5);
+      }
+
+      // Grilla retro sutil
+      g.strokeStyle = 'rgba(251, 113, 133, 0.08)';
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let x = 0; x <= W; x += 48) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); }
+      for (let y = 0; y <= H; y += 48) { g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); }
+      g.stroke();
+
+      g.save();
+      g.strokeStyle = 'rgba(251, 191, 36, 0.34)';
+      g.lineWidth = 3;
+      g.setLineDash([16, 14]);
+      g.beginPath();
+      g.moveTo(W / 2, 0);
+      g.lineTo(W / 2, H);
+      g.stroke();
+      g.restore();
+
+      g.fillStyle = 'rgba(251, 113, 133, 0.5)';
+      g.fillRect(0, 0, W, 3);
+      g.fillStyle = 'rgba(251, 191, 36, 0.5)';
+      g.fillRect(0, H - 3, W, 3);
+      return c;
+    }
+
+    if (skinId === 'matrixgrid') {
+      g.fillStyle = '#031008';
+      g.fillRect(-BG_PAD, -BG_PAD, W + BG_PAD * 2, H + BG_PAD * 2);
+
+      // Grilla de fósforo verde
+      g.strokeStyle = 'rgba(34, 197, 94, 0.08)';
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let x = 0; x <= W; x += 32) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); }
+      for (let y = 0; y <= H; y += 32) { g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); }
+      g.stroke();
+
+      // Columnas de pulsos digitales sutiles
+      g.fillStyle = 'rgba(34, 197, 94, 0.09)';
+      for (let x = 64; x < W; x += 96) {
+        const top = ((x * 7) % 180) + 24;
+        for (let k = 0; k < 5; k++) {
+          g.fillRect(x - 3, top + k * 22, 6, 12);
+        }
+      }
+
+      g.strokeStyle = 'rgba(34, 197, 94, 0.25)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(W / 2, H / 2, 72, 0, Math.PI * 2);
+      g.stroke();
+
+      g.save();
+      g.strokeStyle = 'rgba(132, 204, 22, 0.34)';
+      g.lineWidth = 3;
+      g.setLineDash([12, 12]);
+      g.beginPath();
+      g.moveTo(W / 2, 0);
+      g.lineTo(W / 2, H);
+      g.stroke();
+      g.restore();
+
+      g.fillStyle = 'rgba(34, 197, 94, 0.5)';
+      g.fillRect(0, 0, W, 3);
+      g.fillStyle = 'rgba(132, 204, 22, 0.5)';
       g.fillRect(0, H - 3, W, 3);
       return c;
     }
@@ -565,7 +793,6 @@
     g.fillRect(0, 0, W, 2);
     g.fillStyle = 'rgba(244, 114, 182, 0.16)';
     g.fillRect(0, H - 2, W, 2);
-
     return c;
   }
 
@@ -576,7 +803,6 @@
 
     if (pixelated) {
       if (!isFlash) {
-        // Sombra pixelada dura (estilo portátil 8-bit)
         g.fillStyle = '#8bac0f';
         g.fillRect(x + 3, y + 3, PADDLE_W, PADDLE_H);
         g.fillStyle = '#0f380f';
@@ -585,9 +811,7 @@
         g.fillRect(x + 2, y + 2, PADDLE_W - 4, PADDLE_H - 4);
         if (isRightRetro) {
           g.fillStyle = '#8bac0f';
-          for (let py = y + 8; py < y + PADDLE_H - 8; py += 12) {
-            g.fillRect(x + 4, py, PADDLE_W - 8, 4);
-          }
+          for (let py = y + 8; py < y + PADDLE_H - 8; py += 12) g.fillRect(x + 4, py, PADDLE_W - 8, 4);
         } else {
           g.fillStyle = '#306230';
           g.fillRect(x + 4, y + 6, PADDLE_W - 8, PADDLE_H - 12);
@@ -626,7 +850,6 @@
       g.fillStyle = color;
       drawRoundedRectPath(g, x, y, PADDLE_W, PADDLE_H, 6);
       g.fill();
-
       g.fillStyle = 'rgba(255, 255, 255, 0.36)';
       drawRoundedRectPath(g, x + 3.5, y + 6, PADDLE_W - 7, PADDLE_H - 12, 3);
       g.fill();
@@ -671,7 +894,6 @@
     g.beginPath();
     g.arc(cx, cy, BALL_R, 0, Math.PI * 2);
     g.fill();
-
     return c;
   }
 
@@ -713,7 +935,6 @@
     g.beginPath();
     g.arc(cx, cy, BALL_R + 1, 0, Math.PI * 2);
     g.fill();
-
     return c;
   }
 
@@ -747,6 +968,39 @@
     return c;
   }
 
+  function buildCustomTrailSprite(colorInner, colorMid, colorFade, square) {
+    const size = 22;
+    const half = size / 2;
+    const { canvas: c, ctx: g } = createOffscreen(size, size);
+    if (square) {
+      g.fillStyle = colorMid;
+      g.fillRect(4, 4, 14, 14);
+      g.fillStyle = colorInner;
+      g.fillRect(7, 7, 8, 8);
+      return c;
+    }
+    const grad = g.createRadialGradient(half, half, 1, half, half, half);
+    grad.addColorStop(0, colorInner);
+    grad.addColorStop(0.55, colorMid);
+    grad.addColorStop(1, colorFade);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(half, half, half, 0, Math.PI * 2);
+    g.fill();
+    return c;
+  }
+
+  const CUSTOM_TRAIL_SPRITES = {
+    gold: buildCustomTrailSprite('rgba(254, 249, 195, 0.98)', 'rgba(250, 204, 21, 0.6)', 'rgba(245, 158, 11, 0)', false),
+    pixel: buildCustomTrailSprite('#ffffff', '#38bdf8', 'rgba(56, 189, 248, 0)', true),
+    prism: [
+      buildCustomTrailSprite('rgba(255,255,255,0.9)', 'rgba(34,211,238,0.65)', 'rgba(34,211,238,0)', false),
+      buildCustomTrailSprite('rgba(255,255,255,0.9)', 'rgba(167,139,250,0.65)', 'rgba(167,139,250,0)', false),
+      buildCustomTrailSprite('rgba(255,255,255,0.9)', 'rgba(244,114,182,0.65)', 'rgba(244,114,182,0)', false),
+      buildCustomTrailSprite('rgba(255,255,255,0.9)', 'rgba(250,204,21,0.65)', 'rgba(250,204,21,0)', false),
+    ],
+  };
+
   function buildCountdownDigitSprite(digit, skin) {
     const { canvas: c, ctx: g } = createOffscreen(COUNTDOWN_SPRITE_SIZE, COUNTDOWN_SPRITE_SIZE);
     const cx = COUNTDOWN_SPRITE_HALF;
@@ -772,7 +1026,6 @@
     g.strokeStyle = skin.digitStrokeInner;
     g.lineWidth = 2;
     g.strokeText(digit, cx, cy);
-
     return c;
   }
 
@@ -808,120 +1061,57 @@
   let activeSkin = SKINS.neon;
   let activeSprites = getSkinSprites('neon');
 
-  // Tablas pre-calculadas para la estela
   const TRAIL_ALPHAS = new Float32Array(TRAIL_LENGTH);
   const TRAIL_SIZES = new Float32Array(TRAIL_LENGTH);
   const TRAIL_SMASH_SIZES = new Float32Array(TRAIL_LENGTH);
   const TRAIL_FURIOUS_SIZES = new Float32Array(TRAIL_LENGTH);
   for (let i = 0; i < TRAIL_LENGTH; i++) {
     const k = (i + 1) / TRAIL_LENGTH;
-    TRAIL_ALPHAS[i] = k * 0.45;
-    TRAIL_SIZES[i] = BALL_R * 2 * (0.45 + k * 0.75);
-    TRAIL_SMASH_SIZES[i] = BALL_R * 2 * (0.6 + k * 1.05);
-    TRAIL_FURIOUS_SIZES[i] = BALL_R * 2 * (0.85 + k * 1.45);
+    TRAIL_ALPHAS[i] = k * 0.48;
+    TRAIL_SIZES[i] = BALL_R * 2 * (0.45 + k * 0.78);
+    TRAIL_SMASH_SIZES[i] = BALL_R * 2 * (0.62 + k * 1.08);
+    TRAIL_FURIOUS_SIZES[i] = BALL_R * 2 * (0.85 + k * 1.48);
   }
 
   // ==========================================================
-  //  Audio procedural: SFX + Música por Cancha (Web Audio API)
-  //  - Buses independientes para SFX y Música
-  //  - Desconexión automática al finalizar cada nota (cero fugas)
+  //  Audio procedural: SFX + 6 pistas musicales (Web Audio API)
   // ==========================================================
   const MUSIC_TRACKS = {
-    // Arpegio synthwave melódico de tempo medio (Am -> F -> C -> G)
     neon: {
-      bpm: 116,
-      leadType: 'sawtooth',
-      bassType: 'triangle',
-      leadFilterHz: 2100,
-      bassFilterHz: 460,
-      leadVol: 0.11,
-      bassVol: 0.22,
-      leadGate: 0.72,
-      bassGate: 0.78,
-      lead: [
-        69, 72, 76, 79, 76, 72, 76, 72,
-        65, 69, 72, 77, 72, 69, 72, 69,
-        67, 72, 76, 79, 76, 72, 76, 72,
-        67, 71, 74, 79, 74, 71, 74, 76,
-      ],
-      bass: [
-        45, 0, 45, 0, 45, 0, 45, 48,
-        41, 0, 41, 0, 41, 0, 41, 45,
-        48, 0, 48, 0, 48, 0, 48, 43,
-        43, 0, 43, 0, 43, 0, 47, 43,
-      ],
+      bpm: 116, leadType: 'sawtooth', bassType: 'triangle',
+      leadFilterHz: 2100, bassFilterHz: 460, leadVol: 0.11, bassVol: 0.22, leadGate: 0.72, bassGate: 0.78,
+      lead: [69, 72, 76, 79, 76, 72, 76, 72, 65, 69, 72, 77, 72, 69, 72, 69, 67, 72, 76, 79, 76, 72, 76, 72, 67, 71, 74, 79, 74, 71, 74, 76],
+      bass: [45, 0, 45, 0, 45, 0, 45, 48, 41, 0, 41, 0, 41, 0, 41, 45, 48, 0, 48, 0, 48, 0, 48, 43, 43, 0, 43, 0, 43, 0, 47, 43],
     },
-    // Chiptune clásico de consola portátil 8-bits (cuadrada + triangular)
     retro89: {
-      bpm: 134,
-      leadType: 'square',
-      bassType: 'triangle',
-      leadFilterHz: 3400,
-      bassFilterHz: 900,
-      leadVol: 0.095,
-      bassVol: 0.24,
-      leadGate: 0.56,
-      bassGate: 0.68,
-      lead: [
-        72, 0, 76, 79, 0, 76, 72, 74,
-        76, 0, 79, 84, 0, 79, 76, 0,
-        77, 0, 81, 79, 0, 76, 72, 74,
-        76, 74, 72, 0, 74, 0, 79, 0,
-      ],
-      bass: [
-        48, 0, 55, 0, 48, 0, 55, 0,
-        45, 0, 52, 0, 45, 0, 52, 0,
-        41, 0, 48, 0, 43, 0, 50, 0,
-        48, 0, 43, 0, 48, 43, 48, 0,
-      ],
+      bpm: 134, leadType: 'square', bassType: 'triangle',
+      leadFilterHz: 3400, bassFilterHz: 900, leadVol: 0.095, bassVol: 0.24, leadGate: 0.56, bassGate: 0.68,
+      lead: [72, 0, 76, 79, 0, 76, 72, 74, 76, 0, 79, 84, 0, 79, 76, 0, 77, 0, 81, 79, 0, 76, 72, 74, 76, 74, 72, 0, 74, 0, 79, 0],
+      bass: [48, 0, 55, 0, 48, 0, 55, 0, 45, 0, 52, 0, 45, 0, 52, 0, 41, 0, 48, 0, 43, 0, 50, 0, 48, 0, 43, 0, 48, 43, 48, 0],
     },
-    // Ritmo tenso y enérgico con pulsos graves marcados (Dm -> Bb -> C -> A)
     fireice: {
-      bpm: 128,
-      leadType: 'square',
-      bassType: 'sawtooth',
-      leadFilterHz: 1850,
-      bassFilterHz: 340,
-      leadVol: 0.09,
-      bassVol: 0.25,
-      leadGate: 0.52,
-      bassGate: 0.62,
-      lead: [
-        62, 0, 69, 0, 70, 69, 65, 0,
-        62, 0, 74, 0, 72, 0, 69, 0,
-        70, 0, 69, 65, 67, 0, 72, 0,
-        69, 67, 65, 64, 69, 0, 73, 0,
-      ],
-      bass: [
-        38, 38, 0, 38, 0, 38, 50, 0,
-        38, 38, 0, 38, 0, 41, 45, 0,
-        46, 46, 0, 46, 48, 48, 0, 48,
-        45, 45, 0, 45, 45, 0, 45, 0,
-      ],
+      bpm: 128, leadType: 'square', bassType: 'sawtooth',
+      leadFilterHz: 1850, bassFilterHz: 340, leadVol: 0.09, bassVol: 0.25, leadGate: 0.52, bassGate: 0.62,
+      lead: [62, 0, 69, 0, 70, 69, 65, 0, 62, 0, 74, 0, 72, 0, 69, 0, 70, 0, 69, 65, 67, 0, 72, 0, 69, 67, 65, 64, 69, 0, 73, 0],
+      bass: [38, 38, 0, 38, 0, 38, 50, 0, 38, 38, 0, 38, 0, 41, 45, 0, 46, 46, 0, 46, 48, 48, 0, 48, 45, 45, 0, 45, 45, 0, 45, 0],
     },
-    // Darksynth electrónico rápido y oscuro (Mi Frigio / Em)
     cyber2099: {
-      bpm: 142,
-      leadType: 'sawtooth',
-      bassType: 'sawtooth',
-      leadFilterHz: 2450,
-      bassFilterHz: 390,
-      leadVol: 0.10,
-      bassVol: 0.24,
-      leadGate: 0.58,
-      bassGate: 0.66,
-      lead: [
-        64, 67, 71, 64, 72, 71, 67, 65,
-        64, 67, 76, 75, 71, 67, 65, 64,
-        60, 64, 67, 72, 71, 67, 64, 60,
-        62, 65, 69, 71, 74, 71, 69, 65,
-      ],
-      bass: [
-        40, 40, 52, 40, 40, 40, 52, 41,
-        40, 40, 52, 40, 43, 40, 41, 40,
-        36, 36, 48, 36, 36, 36, 48, 36,
-        38, 38, 50, 38, 43, 41, 40, 39,
-      ],
+      bpm: 142, leadType: 'sawtooth', bassType: 'sawtooth',
+      leadFilterHz: 2450, bassFilterHz: 390, leadVol: 0.10, bassVol: 0.24, leadGate: 0.58, bassGate: 0.66,
+      lead: [64, 67, 71, 64, 72, 71, 67, 65, 64, 67, 76, 75, 71, 67, 65, 64, 60, 64, 67, 72, 71, 67, 64, 60, 62, 65, 69, 71, 74, 71, 69, 65],
+      bass: [40, 40, 52, 40, 40, 40, 52, 41, 40, 40, 52, 40, 43, 40, 41, 40, 36, 36, 48, 36, 36, 36, 48, 36, 38, 38, 50, 38, 43, 41, 40, 39],
+    },
+    synthsunset: {
+      bpm: 108, leadType: 'triangle', bassType: 'sawtooth',
+      leadFilterHz: 1900, bassFilterHz: 420, leadVol: 0.14, bassVol: 0.19, leadGate: 0.80, bassGate: 0.78,
+      lead: [72, 76, 79, 83, 79, 76, 79, 0, 74, 77, 81, 84, 81, 77, 81, 0, 72, 76, 79, 84, 83, 79, 76, 74, 71, 74, 79, 83, 79, 74, 76, 0],
+      bass: [48, 0, 48, 48, 0, 48, 48, 0, 41, 0, 41, 41, 0, 41, 45, 0, 45, 0, 45, 45, 0, 45, 48, 0, 43, 0, 43, 43, 0, 47, 43, 0],
+    },
+    matrixgrid: {
+      bpm: 132, leadType: 'square', bassType: 'sawtooth',
+      leadFilterHz: 1700, bassFilterHz: 360, leadVol: 0.085, bassVol: 0.24, leadGate: 0.48, bassGate: 0.60,
+      lead: [64, 0, 67, 64, 71, 0, 67, 64, 74, 0, 71, 67, 64, 67, 71, 0, 62, 0, 66, 62, 69, 0, 66, 62, 71, 0, 69, 66, 64, 0, 67, 0],
+      bass: [40, 40, 0, 40, 52, 0, 40, 43, 40, 40, 0, 40, 47, 0, 43, 40, 38, 38, 0, 38, 50, 0, 38, 42, 43, 43, 0, 43, 40, 0, 40, 0],
     },
   };
 
@@ -960,7 +1150,6 @@
         this.musicMaster.gain.value = Music.muted ? 0 : this.musicVolume;
         this.musicMaster.connect(this.ctx.destination);
 
-        // Filtros compartidos para música (cero creación de filtros por nota)
         this.leadFilter = this.ctx.createBiquadFilter();
         this.leadFilter.type = 'lowpass';
         this.leadFilter.frequency.value = 2100;
@@ -977,16 +1166,12 @@
 
     resume() {
       const c = this.ctx;
-      if (c && c.state === 'suspended') {
-        c.resume().catch(() => {});
-      }
+      if (c && c.state === 'suspended') c.resume().catch(() => {});
     },
 
     suspend() {
       const c = this.ctx;
-      if (c && c.state === 'running') {
-        c.suspend().catch(() => {});
-      }
+      if (c && c.state === 'running') c.suspend().catch(() => {});
     },
   };
 
@@ -1007,9 +1192,7 @@
 
     tone({ freq, to = null, dur = 0.1, type = 'square', vol = 0.25, delay = 0 }) {
       if (!AudioBus.ctx || !AudioBus.sfxMaster || this.muted || document.hidden) return;
-      if (AudioBus.ctx.state === 'suspended') {
-        AudioBus.ctx.resume().catch(() => {});
-      }
+      if (AudioBus.ctx.state === 'suspended') AudioBus.ctx.resume().catch(() => {});
       const t = AudioBus.ctx.currentTime + delay;
       const osc = AudioBus.ctx.createOscillator();
       const gain = AudioBus.ctx.createGain();
@@ -1050,6 +1233,23 @@
       this.tone({ freq: 145, to: 44, dur: 0.24, type: 'triangle', vol: 0.48 });
       this.tone({ freq: 620, to: 1760, dur: 0.22, type: 'sawtooth', vol: 0.20 });
       this.tone({ freq: 1320, to: 880, dur: 0.18, type: 'square', vol: 0.14, delay: 0.04 });
+    },
+
+    orbPickup() {
+      this.tone({ freq: 587, to: 1175, dur: 0.12, type: 'sine', vol: 0.25 });
+      this.tone({ freq: 880, to: 1397, dur: 0.13, type: 'triangle', vol: 0.18, delay: 0.06 });
+    },
+
+    shieldBreak() {
+      this.tone({ freq: 920, to: 220, dur: 0.22, type: 'sawtooth', vol: 0.24 });
+      this.tone({ freq: 1480, to: 680, dur: 0.16, type: 'triangle', vol: 0.22, delay: 0.03 });
+    },
+
+    buy() {
+      const notes = [659, 880, 1319];
+      for (let i = 0; i < notes.length; i++) {
+        this.tone({ freq: notes[i], dur: 0.14, type: 'triangle', vol: 0.24, delay: i * 0.065 });
+      }
     },
 
     levelUp() {
@@ -1120,11 +1320,8 @@
           0.02
         );
       }
-      if (this.muted) {
-        this.stop();
-      } else {
-        this.syncPlayback();
-      }
+      if (this.muted) this.stop();
+      else this.syncPlayback();
     },
 
     setTrack(skinId) {
@@ -1149,11 +1346,9 @@
       const gain = AudioBus.ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(midiToFreq(midi), time);
-
       gain.gain.setValueAtTime(0.0001, time);
       gain.gain.exponentialRampToValueAtTime(vol, time + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-
       osc.connect(gain);
       gain.connect(dest);
       osc.onended = () => {
@@ -1169,7 +1364,7 @@
       if (AudioBus.ctx.state === 'suspended') return;
 
       const track = MUSIC_TRACKS[this.trackId] || MUSIC_TRACKS.neon;
-      const stepSec = 60 / track.bpm / 4; // semicorchea
+      const stepSec = 60 / track.bpm / 4;
       const horizon = AudioBus.ctx.currentTime + this.scheduleAheadSec;
 
       if (this.nextNoteTime < AudioBus.ctx.currentTime - 0.15) {
@@ -1181,28 +1376,12 @@
         const idx = this.step % track.lead.length;
         const leadNote = track.lead[idx];
         const bassNote = track.bass[idx];
-
         if (leadNote) {
-          this.scheduleVoice(
-            leadNote,
-            this.nextNoteTime,
-            stepSec * track.leadGate,
-            track.leadType,
-            track.leadVol,
-            AudioBus.leadFilter
-          );
+          this.scheduleVoice(leadNote, this.nextNoteTime, stepSec * track.leadGate, track.leadType, track.leadVol, AudioBus.leadFilter);
         }
         if (bassNote) {
-          this.scheduleVoice(
-            bassNote,
-            this.nextNoteTime,
-            stepSec * track.bassGate,
-            track.bassType,
-            track.bassVol,
-            AudioBus.bassFilter
-          );
+          this.scheduleVoice(bassNote, this.nextNoteTime, stepSec * track.bassGate, track.bassType, track.bassVol, AudioBus.bassFilter);
         }
-
         this.nextNoteTime += stepSec;
         this.step = (this.step + 1) % track.lead.length;
         guard++;
@@ -1262,9 +1441,12 @@
 
   const el = {
     menu: document.getElementById('menu'),
+    onboarding: document.getElementById('onboarding'),
     quickplay: document.getElementById('quickplay'),
+    missions: document.getElementById('missions'),
     skins: document.getElementById('skins'),
     trophies: document.getElementById('trophies'),
+    settings: document.getElementById('settings'),
     tournamentScreen: document.getElementById('tournament-screen'),
     pause: document.getElementById('pause'),
     gameover: document.getElementById('gameover'),
@@ -1283,8 +1465,17 @@
     targetLabel: document.getElementById('target-label'),
     footerHint: document.getElementById('footer-hint'),
 
+    profileLevel: document.getElementById('profile-level'),
+    profileRank: document.getElementById('profile-rank'),
+    profileCoins: document.getElementById('profile-coins'),
+    profileStreak: document.getElementById('profile-streak'),
+    missionsBadge: document.getElementById('missions-badge'),
+
     trophyToast: document.getElementById('trophy-toast'),
+    trophyToastIcon: document.getElementById('trophy-toast-icon'),
+    trophyToastKicker: document.getElementById('trophy-toast-kicker'),
     trophyToastTitle: document.getElementById('trophy-toast-title'),
+
     trophiesCountBadge: document.getElementById('trophies-count-badge'),
     trophiesGrid: document.getElementById('trophies-grid'),
     recTournaments: document.getElementById('rec-tournaments'),
@@ -1292,11 +1483,33 @@
     recRally: document.getElementById('rec-rally'),
     recSupers: document.getElementById('rec-supers'),
 
+    missionsStreakPill: document.getElementById('missions-streak-pill'),
+    missionsCoinsPill: document.getElementById('missions-coins-pill'),
+    missionsList: document.getElementById('missions-list'),
+    missionsBonusText: document.getElementById('missions-bonus-text'),
+    missionsClaimBonusBtn: document.getElementById('missions-claim-bonus-btn'),
+
     tournamentCtaSub: document.getElementById('tournament-cta-sub'),
     menuStatus: document.getElementById('menu-status'),
     quickplaySubtitle: document.getElementById('quickplay-subtitle'),
+    quickplayPowerupsToggle: document.getElementById('quickplay-powerups-toggle'),
+
+    tabArenas: document.getElementById('tab-arenas'),
+    tabTrails: document.getElementById('tab-trails'),
+    shopCoinsPill: document.getElementById('shop-coins-pill'),
     skinsGrid: document.getElementById('skins-grid'),
+    trailsGrid: document.getElementById('trails-grid'),
     tournamentSkinToggle: document.getElementById('tournament-skin-toggle'),
+
+    setMusicBtn: document.getElementById('set-music-btn'),
+    setMusicVal: document.getElementById('set-music-val'),
+    setSfxBtn: document.getElementById('set-sfx-btn'),
+    setSfxVal: document.getElementById('set-sfx-val'),
+    setHapticsBtn: document.getElementById('set-haptics-btn'),
+    setHapticsVal: document.getElementById('set-haptics-val'),
+    setPowerupsBtn: document.getElementById('set-powerups-btn'),
+    setPowerupsVal: document.getElementById('set-powerups-val'),
+    resetProgressBtn: document.getElementById('reset-progress-btn'),
 
     tournamentStepper: document.getElementById('tournament-stepper'),
     tournamentHeading: document.getElementById('tournament-heading'),
@@ -1311,6 +1524,7 @@
 
     resultTitle: document.getElementById('result-title'),
     resultScore: document.getElementById('result-score'),
+    resultRewards: document.getElementById('result-rewards'),
     resultUnlockBanner: document.getElementById('result-unlock-banner'),
     resultDetail: document.getElementById('result-detail'),
     restartBtn: document.getElementById('restart-btn'),
@@ -1326,9 +1540,7 @@
 
   function refreshCanvasRect() {
     const rect = canvas.getBoundingClientRect();
-    if (rect.width && rect.height) {
-      canvasRect = rect;
-    }
+    if (rect.width && rect.height) canvasRect = rect;
     return rect;
   }
 
@@ -1347,23 +1559,39 @@
   }
 
   // ==========================================================
-  //  Persistencia de Torneo y Skins
+  //  Persistencia: Torneo, Skins, Estelas, Perfil, Misiones, Ajustes
   // ==========================================================
-  function loadUnlockedSkins() {
-    const set = new Set(['neon']);
+  function loadSettings() {
+    const def = { haptics: true, powerUps: true };
     try {
-      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.unlockedSkins) || '[]');
+      const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.settings) || 'null');
+      if (!p || typeof p !== 'object') return def;
+      return {
+        haptics: p.haptics !== false,
+        powerUps: p.powerUps !== false,
+      };
+    } catch (_) { return def; }
+  }
+
+  function saveSettings() {
+    localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+  }
+
+  function loadUnlockedSet(key, defaults, validator) {
+    const set = new Set(defaults);
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
       if (Array.isArray(parsed)) {
         for (let i = 0; i < parsed.length; i++) {
-          if (SKINS[parsed[i]]) set.add(parsed[i]);
+          if (validator(parsed[i])) set.add(parsed[i]);
         }
       }
-    } catch (_) { /* ignorar storage corrupto */ }
+    } catch (_) { /* ignorar */ }
     return set;
   }
 
-  function saveUnlockedSkins(set) {
-    localStorage.setItem(STORAGE_KEYS.unlockedSkins, JSON.stringify(Array.from(set)));
+  function saveSet(key, set) {
+    localStorage.setItem(key, JSON.stringify(Array.from(set)));
   }
 
   function loadTournamentProgress() {
@@ -1371,28 +1599,18 @@
     try {
       const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.tournament) || 'null');
       if (!parsed || typeof parsed !== 'object') return fallback;
-      const currentRound = clamp(parseInt(parsed.currentRound, 10) || 0, 0, TOURNAMENT_ROUNDS.length - 1);
-      const completedRounds = Array.isArray(parsed.completedRounds) && parsed.completedRounds.length === 4
-        ? parsed.completedRounds.map(Boolean)
-        : [false, false, false, false];
-      const tournamentsWon = Math.max(0, parseInt(parsed.tournamentsWon, 10) || 0);
-      return { currentRound, completedRounds, tournamentsWon };
-    } catch (_) {
-      return fallback;
-    }
+      return {
+        currentRound: clamp(parseInt(parsed.currentRound, 10) || 0, 0, TOURNAMENT_ROUNDS.length - 1),
+        completedRounds: Array.isArray(parsed.completedRounds) && parsed.completedRounds.length === 4
+          ? parsed.completedRounds.map(Boolean)
+          : [false, false, false, false],
+        tournamentsWon: Math.max(0, parseInt(parsed.tournamentsWon, 10) || 0),
+      };
+    } catch (_) { return fallback; }
   }
 
   function saveTournamentProgress() {
-    localStorage.setItem(STORAGE_KEYS.tournament, JSON.stringify({
-      currentRound: tournament.currentRound,
-      completedRounds: tournament.completedRounds,
-      tournamentsWon: tournament.tournamentsWon,
-    }));
-  }
-
-  function readSavedSurvivalBest() {
-    const raw = parseInt(localStorage.getItem(STORAGE_KEYS.survivalBest) || '0', 10);
-    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    localStorage.setItem(STORAGE_KEYS.tournament, JSON.stringify(tournament));
   }
 
   function loadRecords(savedTournamentsWon) {
@@ -1404,61 +1622,201 @@
       totalSuperShots: 0,
     };
     try {
-      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.records) || 'null');
-      if (!parsed || typeof parsed !== 'object') return base;
+      const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.records) || 'null');
+      if (!p || typeof p !== 'object') return base;
       return {
-        tournamentsWon: Math.max(base.tournamentsWon, parseInt(parsed.tournamentsWon, 10) || 0),
-        currentWinStreak: Math.max(0, parseInt(parsed.currentWinStreak, 10) || 0),
-        bestWinStreak: Math.max(0, parseInt(parsed.bestWinStreak, 10) || 0),
-        maxRally: Math.max(0, parseInt(parsed.maxRally, 10) || 0),
-        totalSuperShots: Math.max(0, parseInt(parsed.totalSuperShots, 10) || 0),
+        tournamentsWon: Math.max(base.tournamentsWon, parseInt(p.tournamentsWon, 10) || 0),
+        currentWinStreak: Math.max(0, parseInt(p.currentWinStreak, 10) || 0),
+        bestWinStreak: Math.max(0, parseInt(p.bestWinStreak, 10) || 0),
+        maxRally: Math.max(0, parseInt(p.maxRally, 10) || 0),
+        totalSuperShots: Math.max(0, parseInt(p.totalSuperShots, 10) || 0),
       };
-    } catch (_) {
-      return base;
-    }
+    } catch (_) { return base; }
   }
 
   function saveRecords() {
     localStorage.setItem(STORAGE_KEYS.records, JSON.stringify(records));
   }
 
-  function loadUnlockedTrophies() {
-    const set = new Set();
+  function loadProfile() {
+    const base = { coins: 0, xp: 0, level: 1, dailyStreak: 0, lastCompletedDay: '' };
     try {
-      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.trophies) || '[]');
-      if (Array.isArray(parsed)) {
-        for (let i = 0; i < parsed.length; i++) {
-          if (TROPHIES.some((t) => t.id === parsed[i])) set.add(parsed[i]);
-        }
+      const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.profile) || 'null');
+      if (!p || typeof p !== 'object') return base;
+      return {
+        coins: Math.max(0, parseInt(p.coins, 10) || 0),
+        xp: Math.max(0, parseInt(p.xp, 10) || 0),
+        level: Math.max(1, parseInt(p.level, 10) || 1),
+        dailyStreak: Math.max(0, parseInt(p.dailyStreak, 10) || 0),
+        lastCompletedDay: typeof p.lastCompletedDay === 'string' ? p.lastCompletedDay : '',
+      };
+    } catch (_) { return base; }
+  }
+
+  function saveProfile() {
+    localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(profile));
+  }
+
+  function generateDailyMissions(dateKey) {
+    let seed = hashDateSeed(dateKey);
+    const pool = MISSION_POOL.slice();
+    const chosen = [];
+    for (let i = 0; i < 3 && pool.length > 0; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const pick = seed % pool.length;
+      const tpl = pool.splice(pick, 1)[0];
+      chosen.push({
+        id: tpl.id,
+        title: tpl.title,
+        target: tpl.target,
+        reward: tpl.reward,
+        isPeak: !!tpl.isPeak,
+        progress: 0,
+        done: false,
+      });
+    }
+    return { date: dateKey, missions: chosen, bonusClaimed: false };
+  }
+
+  function loadDailyState() {
+    const today = getTodayKey();
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.daily) || 'null');
+      if (parsed && parsed.date === today && Array.isArray(parsed.missions) && parsed.missions.length === 3) {
+        return parsed;
       }
-    } catch (_) { /* ignorar storage corrupto */ }
-    return set;
+    } catch (_) { /* regenerar */ }
+    const fresh = generateDailyMissions(today);
+    localStorage.setItem(STORAGE_KEYS.daily, JSON.stringify(fresh));
+    return fresh;
   }
 
-  function saveUnlockedTrophies() {
-    localStorage.setItem(STORAGE_KEYS.trophies, JSON.stringify(Array.from(unlockedTrophies)));
+  function saveDailyState() {
+    localStorage.setItem(STORAGE_KEYS.daily, JSON.stringify(daily));
   }
 
-  const unlockedSkins = loadUnlockedSkins();
+  function readSavedSurvivalBest() {
+    const raw = parseInt(localStorage.getItem(STORAGE_KEYS.survivalBest) || '0', 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  }
+
+  const settings = loadSettings();
+  const unlockedSkins = loadUnlockedSet(STORAGE_KEYS.unlockedSkins, ['neon'], (id) => !!SKINS[id]);
+  const unlockedTrails = loadUnlockedSet(STORAGE_KEYS.unlockedTrails, ['classic'], (id) => !!TRAILS[id]);
   const tournament = loadTournamentProgress();
   const records = loadRecords(tournament.tournamentsWon);
-  const unlockedTrophies = loadUnlockedTrophies();
+  const unlockedTrophies = loadUnlockedSet(STORAGE_KEYS.trophies, [], (id) => TROPHIES.some((t) => t.id === id));
+  const profile = loadProfile();
+  let daily = loadDailyState();
 
-  const trophyToastQueue = [];
-  let trophyToastTimer = 0;
+  const savedEquipped = localStorage.getItem(STORAGE_KEYS.equippedSkin);
+  let equippedSkin = (savedEquipped && unlockedSkins.has(savedEquipped)) ? savedEquipped : 'neon';
+  const savedTrail = localStorage.getItem(STORAGE_KEYS.equippedTrail);
+  let equippedTrail = (savedTrail && unlockedTrails.has(savedTrail)) ? savedTrail : 'classic';
+  let tournamentUseEquippedSkin = localStorage.getItem(STORAGE_KEYS.tournamentUseSkin) === '1';
+  let shopTab = 'arenas';
 
-  function showNextTrophyToast() {
-    if (trophyToastTimer || !trophyToastQueue.length || !el.trophyToast) return;
-    const trophy = trophyToastQueue.shift();
-    if (el.trophyToastTitle) el.trophyToastTitle.textContent = trophy.name;
+  // ==========================================================
+  //  Notificaciones flotantes, Recompensas, Misiones y Trofeos
+  // ==========================================================
+  const toastQueue = [];
+  let toastTimer = 0;
+
+  function enqueueToast(kicker, title, icon = '★', duration = 2800) {
+    toastQueue.push({ kicker, title, icon, duration });
+    showNextToast();
+  }
+
+  function showNextToast() {
+    if (toastTimer || !toastQueue.length || !el.trophyToast) return;
+    const item = toastQueue.shift();
+    if (el.trophyToastIcon) el.trophyToastIcon.textContent = item.icon;
+    if (el.trophyToastKicker) el.trophyToastKicker.textContent = item.kicker;
+    if (el.trophyToastTitle) el.trophyToastTitle.textContent = item.title;
     el.trophyToast.classList.add('visible');
-    trophyToastTimer = setTimeout(() => {
+    toastTimer = setTimeout(() => {
       el.trophyToast.classList.remove('visible');
-      trophyToastTimer = setTimeout(() => {
-        trophyToastTimer = 0;
-        showNextTrophyToast();
-      }, 280);
-    }, 2900);
+      toastTimer = setTimeout(() => {
+        toastTimer = 0;
+        showNextToast();
+      }, 260);
+    }, item.duration);
+  }
+
+  function triggerHaptic(ms) {
+    if (!settings.haptics) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(ms); } catch (_) { /* ignorar */ }
+    }
+  }
+
+  function grantRewards(coins, xp, trackMatch) {
+    if (coins > 0) profile.coins += coins;
+    if (xp > 0) profile.xp += xp;
+    if (trackMatch) {
+      game.matchCoins += coins;
+      game.matchXp += xp;
+    }
+
+    let leveledUp = false;
+    while (profile.xp >= xpForLevel(profile.level)) {
+      profile.xp -= xpForLevel(profile.level);
+      profile.level += 1;
+      leveledUp = true;
+    }
+    saveProfile();
+
+    if (leveledUp) {
+      Sound.levelUp();
+      enqueueToast('¡SUBISTE DE NIVEL!', `Nivel ${profile.level} · ${getRankTitle(profile.level)}`, '▲', 2800);
+    }
+  }
+
+  function advanceDailyMission(missionId, amount) {
+    if (daily.date !== getTodayKey()) {
+      daily = loadDailyState();
+    }
+    let changed = false;
+    for (let i = 0; i < daily.missions.length; i++) {
+      const m = daily.missions[i];
+      if (m.id !== missionId || m.done) continue;
+      const next = m.isPeak ? Math.max(m.progress, amount) : m.progress + amount;
+      if (next !== m.progress) {
+        m.progress = Math.min(m.target, next);
+        changed = true;
+      }
+      if (m.progress >= m.target) {
+        m.done = true;
+        grantRewards(m.reward, 35, false);
+        Sound.unlock();
+        enqueueToast('MISIÓN COMPLETADA', `${m.title} (+${m.reward} ◈)`, '✓', 2600);
+      }
+    }
+    if (changed) saveDailyState();
+  }
+
+  function claimDailyBonus() {
+    if (daily.bonusClaimed) return false;
+    const allDone = daily.missions.every((m) => m.done);
+    if (!allDone) return false;
+
+    daily.bonusClaimed = true;
+    saveDailyState();
+
+    const today = getTodayKey();
+    if (profile.lastCompletedDay === getYesterdayKey()) {
+      profile.dailyStreak += 1;
+    } else if (profile.lastCompletedDay !== today) {
+      profile.dailyStreak = 1;
+    }
+    profile.lastCompletedDay = today;
+    grantRewards(150, 80, false);
+    Sound.buy();
+    enqueueToast('COFRE DIARIO ABIERTO', `+150 ◈ · Racha: ${profile.dailyStreak}d`, '◈', 3000);
+    checkTrophies(true, { dailyComplete: true });
+    renderMissionsPanel();
+    updateMenuUI();
+    return true;
   }
 
   function unlockTrophy(trophyId, notify) {
@@ -1466,58 +1824,110 @@
     const trophy = TROPHIES.find((t) => t.id === trophyId);
     if (!trophy) return false;
     unlockedTrophies.add(trophyId);
-    saveUnlockedTrophies();
+    saveSet(STORAGE_KEYS.trophies, unlockedTrophies);
     if (notify) {
-      trophyToastQueue.push(trophy);
-      showNextTrophyToast();
+      grantRewards(50, 40, false);
+      enqueueToast('TROFEO DESBLOQUEADO', `${trophy.name} (+50 ◈)`, trophy.icon, 2900);
       Sound.unlock();
     }
     return true;
   }
 
-  function checkTrophies(notify, matchInfo) {
+  function checkTrophies(notify, info) {
     let anyNew = false;
     if (records.tournamentsWon >= 1 && unlockTrophy('first_champion', notify)) anyNew = true;
-    if (matchInfo && matchInfo.cleanSheet && unlockTrophy('clean_sheet', notify)) anyNew = true;
+    if (info && info.cleanSheet && unlockTrophy('clean_sheet', notify)) anyNew = true;
     if (records.bestWinStreak >= 5 && unlockTrophy('unstoppable', notify)) anyNew = true;
     if (records.totalSuperShots >= 10 && unlockTrophy('total_fury', notify)) anyNew = true;
     if (records.tournamentsWon >= 3 && unlockTrophy('ping_pong_legend', notify)) anyNew = true;
+    if (records.maxRally >= 20 && unlockTrophy('rally_master', notify)) anyNew = true;
+    if (unlockedSkins.size >= SKIN_ORDER.length && unlockTrophy('collector', notify)) anyNew = true;
+    if ((info && info.dailyComplete) || daily.bonusClaimed) {
+      if (unlockTrophy('daily_hero', notify)) anyNew = true;
+    }
     return anyNew;
   }
 
   function recordOnePlayerMatchOutcome(playerWon, opponentScore) {
+    advanceDailyMission('matches', 1);
     if (playerWon) {
       records.currentWinStreak += 1;
       if (records.currentWinStreak > records.bestWinStreak) {
         records.bestWinStreak = records.currentWinStreak;
       }
       saveRecords();
+      advanceDailyMission('wins', 1);
+      grantRewards(30, 45, true);
       checkTrophies(true, { cleanSheet: opponentScore === 0 });
     } else {
       records.currentWinStreak = 0;
       saveRecords();
+      grantRewards(10, 20, true);
     }
   }
-
-  const savedEquipped = localStorage.getItem(STORAGE_KEYS.equippedSkin);
-  let equippedSkin = (savedEquipped && unlockedSkins.has(savedEquipped)) ? savedEquipped : 'neon';
-  let tournamentUseEquippedSkin = localStorage.getItem(STORAGE_KEYS.tournamentUseSkin) === '1';
 
   function unlockSkin(skinId) {
     if (!skinId || !SKINS[skinId] || unlockedSkins.has(skinId)) return false;
     unlockedSkins.add(skinId);
-    saveUnlockedSkins(unlockedSkins);
+    saveSet(STORAGE_KEYS.unlockedSkins, unlockedSkins);
+    checkTrophies(true);
     return true;
   }
 
-  function equipSkin(skinId) {
-    if (!SKINS[skinId] || !unlockedSkins.has(skinId)) return false;
-    equippedSkin = skinId;
-    localStorage.setItem(STORAGE_KEYS.equippedSkin, skinId);
-    applySkin(skinId);
-    renderSkinsGrid();
-    updateMenuUI();
-    return true;
+  function buyOrEquipSkin(skinId) {
+    const skin = SKINS[skinId];
+    if (!skin) return false;
+    if (unlockedSkins.has(skinId)) {
+      equippedSkin = skinId;
+      localStorage.setItem(STORAGE_KEYS.equippedSkin, skinId);
+      applySkin(skinId);
+      renderSkinsGrid();
+      updateMenuUI();
+      Sound.click();
+      return true;
+    }
+    if (skin.price > 0 && profile.coins >= skin.price) {
+      profile.coins -= skin.price;
+      saveProfile();
+      unlockSkin(skinId);
+      equippedSkin = skinId;
+      localStorage.setItem(STORAGE_KEYS.equippedSkin, skinId);
+      applySkin(skinId);
+      Sound.buy();
+      enqueueToast('ARENA DESBLOQUEADA', skin.name, '◈', 2500);
+      renderSkinsGrid();
+      updateMenuUI();
+      return true;
+    }
+    Sound.wall();
+    return false;
+  }
+
+  function buyOrEquipTrail(trailId) {
+    const tr = TRAILS[trailId];
+    if (!tr) return false;
+    if (unlockedTrails.has(trailId)) {
+      equippedTrail = trailId;
+      localStorage.setItem(STORAGE_KEYS.equippedTrail, trailId);
+      renderTrailsGrid();
+      Sound.click();
+      return true;
+    }
+    if (tr.price > 0 && profile.coins >= tr.price) {
+      profile.coins -= tr.price;
+      saveProfile();
+      unlockedTrails.add(trailId);
+      saveSet(STORAGE_KEYS.unlockedTrails, unlockedTrails);
+      equippedTrail = trailId;
+      localStorage.setItem(STORAGE_KEYS.equippedTrail, trailId);
+      Sound.buy();
+      enqueueToast('ESTELA DESBLOQUEADA', tr.name, '★', 2500);
+      renderTrailsGrid();
+      updateMenuUI();
+      return true;
+    }
+    Sound.wall();
+    return false;
   }
 
   function applySkin(skinId) {
@@ -1532,9 +1942,7 @@
   }
 
   function getTournamentRoundSkin(roundIdx) {
-    if (tournamentUseEquippedSkin && unlockedSkins.has(equippedSkin)) {
-      return equippedSkin;
-    }
+    if (tournamentUseEquippedSkin && unlockedSkins.has(equippedSkin)) return equippedSkin;
     const round = TOURNAMENT_ROUNDS[clamp(roundIdx, 0, TOURNAMENT_ROUNDS.length - 1)];
     return round.skin;
   }
@@ -1543,58 +1951,32 @@
   //  Estado del juego y pools pre-asignados (cero GC en juego)
   // ==========================================================
   const player = {
-    baseX: PADDLE_MARGIN,
-    prevX: PADDLE_MARGIN,
-    x: PADDLE_MARGIN,
-    y: H / 2 - PADDLE_H / 2,
-    w: PADDLE_W,
-    h: PADDLE_H,
-    vy: 0,
-    flash: 0,
-    lunge: 0,
-    lungeTarget: 0,
-    smashForwardTimer: 0,
-    smashSwipeTimer: 0,
-    smashSwipeDir: 0,
-    smashFlash: 0,
-    power: 0,
+    baseX: PADDLE_MARGIN, prevX: PADDLE_MARGIN, x: PADDLE_MARGIN,
+    y: H / 2 - PADDLE_H / 2, w: PADDLE_W, h: PADDLE_H,
+    vy: 0, flash: 0, lunge: 0, lungeTarget: 0,
+    smashForwardTimer: 0, smashSwipeTimer: 0, smashSwipeDir: 0, smashFlash: 0,
+    power: 0, sizeTimer: 0, shield: false,
   };
 
   const ai = {
-    baseX: W - PADDLE_MARGIN - PADDLE_W,
-    prevX: W - PADDLE_MARGIN - PADDLE_W,
-    x: W - PADDLE_MARGIN - PADDLE_W,
-    y: H / 2 - PADDLE_H / 2,
-    w: PADDLE_W,
-    h: PADDLE_H,
-    vy: 0,
-    flash: 0,
-    lunge: 0,
-    lungeTarget: 0,
-    smashForwardTimer: 0,
-    smashSwipeTimer: 0,
-    smashSwipeDir: 0,
-    smashFlash: 0,
-    power: 0,
-    target: H / 2,
-    reactTimer: 0,
-    thinkTimer: 0,
-    errorOffset: 0,
-    lastDir: 0,
-    aimDir: 1,
+    baseX: W - PADDLE_MARGIN - PADDLE_W, prevX: W - PADDLE_MARGIN - PADDLE_W, x: W - PADDLE_MARGIN - PADDLE_W,
+    y: H / 2 - PADDLE_H / 2, w: PADDLE_W, h: PADDLE_H,
+    vy: 0, flash: 0, lunge: 0, lungeTarget: 0,
+    smashForwardTimer: 0, smashSwipeTimer: 0, smashSwipeDir: 0, smashFlash: 0,
+    power: 0, sizeTimer: 0, shield: false,
+    target: H / 2, reactTimer: 0, thinkTimer: 0, errorOffset: 0, lastDir: 0, aimDir: 1,
   };
 
   const ball = {
-    x: W / 2,
-    y: H / 2,
-    vx: 0,
-    vy: 0,
-    speed: BALL_START_SPEED,
-    baseSpeed: BALL_START_SPEED,
-    isSmash: false,
-    isFurious: false,
-    curve: 0,
-    emberTimer: 0,
+    x: W / 2, y: H / 2, vx: 0, vy: 0,
+    speed: BALL_START_SPEED, baseSpeed: BALL_START_SPEED,
+    isSmash: false, isFurious: false, curve: 0, emberTimer: 0,
+    lastHitBy: null,
+  };
+
+  const orb = {
+    active: false, type: 'big', symbol: '+', color: '#22c55e', label: '',
+    x: W / 2, y: H / 2, r: ORB_RADIUS, pulse: 0, spawnTimer: 7.5,
   };
 
   // Ring buffer de estela sin asignaciones por frame (0: normal, 1: smash, 2: furiosa)
@@ -1604,11 +1986,7 @@
   let trailHead = 0;
   let trailCount = 0;
 
-  function clearTrail() {
-    trailHead = 0;
-    trailCount = 0;
-  }
-
+  function clearTrail() { trailHead = 0; trailCount = 0; }
   function pushTrail(x, y, stateCode) {
     trailX[trailHead] = x;
     trailY[trailHead] = y;
@@ -1627,9 +2005,33 @@
   const pSize = new Float32Array(MAX_PARTICLES);
   const pColor = new Uint8Array(MAX_PARTICLES);
   let particleCount = 0;
+  function clearParticles() { particleCount = 0; }
 
-  function clearParticles() {
-    particleCount = 0;
+  // Pool fijo de ondas de choque (impact rings, cero GC y cero shadowBlur)
+  const rings = [];
+  for (let i = 0; i < MAX_RINGS; i++) {
+    rings.push({ active: false, x: 0, y: 0, r: 8, maxR: 54, life: 0, maxLife: 0.3, color: '#22d3ee' });
+  }
+  let nextRingSlot = 0;
+  function clearRings() { for (let i = 0; i < MAX_RINGS; i++) rings[i].active = false; }
+  function spawnRing(x, y, maxR, color, duration = 0.28) {
+    let slot = null;
+    for (let i = 0; i < MAX_RINGS; i++) { if (!rings[i].active) { slot = rings[i]; break; } }
+    if (!slot) { slot = rings[nextRingSlot]; nextRingSlot = (nextRingSlot + 1) % MAX_RINGS; }
+    slot.active = true;
+    slot.x = x; slot.y = y;
+    slot.r = 8; slot.maxR = maxR;
+    slot.life = duration; slot.maxLife = duration;
+    slot.color = color;
+  }
+  function updateRings(dt) {
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const r = rings[i];
+      if (!r.active) continue;
+      r.life -= dt;
+      if (r.life <= 0) r.active = false;
+      else r.r = 8 + (r.maxR - 8) * (1 - r.life / r.maxLife);
+    }
   }
 
   // Pool fijo de avisos flotantes en canvas
@@ -1638,50 +2040,27 @@
     callouts.push({ active: false, text: '', x: 0, y: 0, color: '#fb923c', life: 0, maxLife: 0.75 });
   }
   let nextCalloutSlot = 0;
-
-  function clearCallouts() {
-    for (let i = 0; i < MAX_CALLOUTS; i++) callouts[i].active = false;
-  }
-
+  function clearCallouts() { for (let i = 0; i < MAX_CALLOUTS; i++) callouts[i].active = false; }
   function spawnCallout(text, x, y, color, duration = 0.75) {
     let slot = null;
-    for (let i = 0; i < MAX_CALLOUTS; i++) {
-      if (!callouts[i].active) { slot = callouts[i]; break; }
-    }
-    if (!slot) {
-      slot = callouts[nextCalloutSlot];
-      nextCalloutSlot = (nextCalloutSlot + 1) % MAX_CALLOUTS;
-    }
-    slot.active = true;
-    slot.text = text;
-    slot.x = x;
-    slot.y = y;
-    slot.color = color;
-    slot.life = duration;
-    slot.maxLife = duration;
+    for (let i = 0; i < MAX_CALLOUTS; i++) { if (!callouts[i].active) { slot = callouts[i]; break; } }
+    if (!slot) { slot = callouts[nextCalloutSlot]; nextCalloutSlot = (nextCalloutSlot + 1) % MAX_CALLOUTS; }
+    slot.active = true; slot.text = text; slot.x = x; slot.y = y;
+    slot.color = color; slot.life = duration; slot.maxLife = duration;
   }
-
   function updateCallouts(dt) {
     for (let i = 0; i < MAX_CALLOUTS; i++) {
       const c = callouts[i];
       if (!c.active) continue;
-      c.life -= dt;
-      c.y -= dt * 24;
+      c.life -= dt; c.y -= dt * 24;
       if (c.life <= 0) c.active = false;
     }
   }
 
-  // Configuración reutilizable de IA en Supervivencia (cero GC)
   const survivalAICfg = {
-    maxSpeed: 340,
-    accel: 2200,
-    reaction: 0.22,
-    error: 32,
-    edgeAim: 0.25,
-    wallAnticipation: 0.85,
-    mistakeChance: 0.03,
+    maxSpeed: 340, accel: 2200, reaction: 0.22, error: 32,
+    edgeAim: 0.25, wallAnticipation: 0.85, mistakeChance: 0.03,
   };
-
   function getSurvivalAIConfig(level) {
     const lvl = Math.max(0, level - 1);
     survivalAICfg.maxSpeed = Math.min(960, 340 + lvl * 55);
@@ -1694,7 +2073,7 @@
   }
 
   const game = {
-    state: 'menu', // menu | quickplay | skins | intermission | countdown | playing | paused | gameover
+    state: 'menu', // menu | onboarding | quickplay | missions | skins | trophies | settings | intermission | countdown | playing | paused | gameover
     pausedFrom: null,
     mode: MODES.TOURNAMENT,
     difficulty: 'normal',
@@ -1709,6 +2088,9 @@
     serveDir: 1,
     rally: 0,
     shake: 0,
+    hitStop: 0,
+    matchCoins: 0,
+    matchXp: 0,
     lastUnlockedSkin: null,
     tournamentChampionRun: false,
   };
@@ -1719,42 +2101,24 @@
   let lastUpdateTime = 0;
   let gameoverSoundTimer = 0;
   let lastTouchTimestamp = 0;
+  let lastBackPressMs = -9999;
+  let resetConfirmArmed = false;
 
   function createControlState() {
     return {
-      up: false,
-      down: false,
-      pointerActive: false,
-      pointerY: H / 2,
-      touchId: null,
-      lastX: 0,
-      lastY: 0,
-      lastTime: 0,
-      anchorX: 0,
-      swipeDistY: 0,
-      swipeSignY: 0,
-      smoothVy: 0,
-      smoothVxForward: 0,
+      up: false, down: false, pointerActive: false, pointerY: H / 2,
+      touchId: null, lastX: 0, lastY: 0, lastTime: 0, anchorX: 0,
+      swipeDistY: 0, swipeSignY: 0, smoothVy: 0, smoothVxForward: 0,
     };
   }
-
   const controls = [createControlState(), createControlState()];
   const fieldPoint = { x: 0, y: H / 2 };
 
   function resetControlState(ctrl) {
-    ctrl.up = false;
-    ctrl.down = false;
-    ctrl.pointerActive = false;
-    ctrl.pointerY = H / 2;
-    ctrl.touchId = null;
-    ctrl.lastX = 0;
-    ctrl.lastY = 0;
-    ctrl.lastTime = 0;
-    ctrl.anchorX = 0;
-    ctrl.swipeDistY = 0;
-    ctrl.swipeSignY = 0;
-    ctrl.smoothVy = 0;
-    ctrl.smoothVxForward = 0;
+    ctrl.up = false; ctrl.down = false; ctrl.pointerActive = false; ctrl.pointerY = H / 2;
+    ctrl.touchId = null; ctrl.lastX = 0; ctrl.lastY = 0; ctrl.lastTime = 0;
+    ctrl.anchorX = 0; ctrl.swipeDistY = 0; ctrl.swipeSignY = 0;
+    ctrl.smoothVy = 0; ctrl.smoothVxForward = 0;
   }
 
   function clearActiveTouches() {
@@ -1786,10 +2150,7 @@
 
   function stopLoop() {
     loopActive = false;
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     Music.syncPlayback();
   }
 
@@ -1799,7 +2160,7 @@
   }
 
   // ==========================================================
-  //  UI de Overlays, Menú, Torneo y Selector de Skins
+  //  UI de Overlays, Barras de Poder, Tienda, Misiones, Ajustes
   // ==========================================================
   function updatePauseBtn() {
     const show = game.state === 'playing' || game.state === 'countdown' || game.state === 'paused';
@@ -1830,9 +2191,12 @@
 
   function setOverlay(name) {
     el.menu.classList.toggle('visible', name === 'menu');
+    if (el.onboarding) el.onboarding.classList.toggle('visible', name === 'onboarding');
     el.quickplay.classList.toggle('visible', name === 'quickplay');
+    if (el.missions) el.missions.classList.toggle('visible', name === 'missions');
     el.skins.classList.toggle('visible', name === 'skins');
     if (el.trophies) el.trophies.classList.toggle('visible', name === 'trophies');
+    if (el.settings) el.settings.classList.toggle('visible', name === 'settings');
     el.tournamentScreen.classList.toggle('visible', name === 'intermission');
     el.pause.classList.toggle('visible', name === 'pause');
     el.gameover.classList.toggle('visible', name === 'gameover');
@@ -1856,13 +2220,13 @@
       el.labelRight.textContent = 'IA';
       el.diffLabel.textContent = `R${round.index + 1}/4 · ${round.shortName.toUpperCase()}`;
       el.targetLabel.textContent = `${activeSkin.arenaTitle.toUpperCase()} · A ${TOURNAMENT_WIN_SCORE}`;
-      el.footerHint.textContent = `Torneo R${round.index + 1}: ${round.rivalName} · Empujá adelante o deslizá rápido para REMATE`;
+      el.footerHint.textContent = `Torneo R${round.index + 1}: ${round.rivalName} · 3 Smash = Pelota Furiosa`;
     } else if (game.mode === MODES.TWO_P) {
       el.labelLeft.textContent = 'J1';
       el.labelRight.textContent = 'J2';
       el.diffLabel.textContent = '2 JUGADORES';
       el.targetLabel.textContent = `PRIMERO A ${QUICK_WIN_SCORE}`;
-      el.footerHint.textContent = 'Mitad izq: J1 · Mitad der: J2 (multitáctil) · Empujá adelante o deslizá rápido para REMATE';
+      el.footerHint.textContent = 'Mitad izq: J1 · Mitad der: J2 (multitáctil) · 3 Smash = Pelota Furiosa';
     } else if (game.mode === MODES.SURVIVAL) {
       el.labelLeft.textContent = 'RACHA';
       el.labelRight.textContent = 'RÉCORD';
@@ -1870,13 +2234,13 @@
       el.targetLabel.textContent = `IA NV. ${game.survivalLevel}`;
       if (game.survivalLevel > 1) el.targetLabel.classList.add('level-up');
       if (game.survivalNewRecord) el.scoreAi.classList.add('record-live');
-      el.footerHint.textContent = 'Cada 5 golpes la IA acelera · Empujá adelante o deslizá rápido para REMATE';
+      el.footerHint.textContent = 'Cada 5 golpes la IA acelera · 3 Smash = Pelota Furiosa';
     } else {
       el.labelLeft.textContent = 'TÚ';
       el.labelRight.textContent = 'IA';
       el.diffLabel.textContent = DIFFICULTY[game.difficulty].label;
       el.targetLabel.textContent = `PRIMERO A ${QUICK_WIN_SCORE}`;
-      el.footerHint.textContent = 'Arrastrá para mover · Empujá adelante o deslizá rápido para REMATE';
+      el.footerHint.textContent = 'Arrastrá para mover · 3 Smash = Pelota Furiosa · Golpeá los orbes';
     }
   }
 
@@ -1890,16 +2254,28 @@
     } else {
       el.scorePlayer.textContent = game.scores.player;
       el.scoreAi.textContent = game.scores.ai;
-      if (bumpWho) {
-        bumpElement(bumpWho === 'player' ? el.scorePlayer : el.scoreAi);
-      }
+      if (bumpWho) bumpElement(bumpWho === 'player' ? el.scorePlayer : el.scoreAi);
     }
   }
 
   function updateMenuUI() {
+    if (daily.date !== getTodayKey()) daily = loadDailyState();
+
+    if (el.profileLevel) el.profileLevel.textContent = `NV. ${profile.level}`;
+    if (el.profileRank) el.profileRank.textContent = getRankTitle(profile.level);
+    if (el.profileCoins) el.profileCoins.textContent = `${profile.coins} ◈`;
+    if (el.profileStreak) {
+      el.profileStreak.textContent = `🔥 ${profile.dailyStreak}d`;
+      el.profileStreak.classList.toggle('hidden', profile.dailyStreak <= 0);
+    }
+
+    const doneCount = daily.missions.filter((m) => m.done).length;
+    if (el.missionsBadge) {
+      el.missionsBadge.textContent = (doneCount === 3 && !daily.bonusClaimed) ? '★' : `${doneCount}/3`;
+    }
+
     const round = TOURNAMENT_ROUNDS[tournament.currentRound] || TOURNAMENT_ROUNDS[0];
-    const hasProgress = tournament.currentRound > 0;
-    if (hasProgress) {
+    if (tournament.currentRound > 0) {
       el.tournamentCtaSub.textContent = `Continuar · Ronda ${round.index + 1}/4 (${round.shortName})`;
     } else if (tournament.tournamentsWon > 0) {
       const titles = tournament.tournamentsWon === 1 ? '1 título' : `${tournament.tournamentsWon} títulos`;
@@ -1909,11 +2285,17 @@
     }
 
     const skinObj = SKINS[equippedSkin] || SKINS.neon;
-    const recordText = game.survivalBest > 0 ? ` · Récord Sup.: ${game.survivalBest}` : '';
+    const recordText = game.survivalBest > 0 ? ` · Sup.: ${game.survivalBest}` : '';
     el.menuStatus.textContent =
       `Arena: ${skinObj.name} · Skins: ${unlockedSkins.size}/${SKIN_ORDER.length} · Trofeos: ${unlockedTrophies.size}/${TROPHIES.length}${recordText}`;
-    el.quickplaySubtitle.textContent =
-      `Primero a ${QUICK_WIN_SCORE} puntos · Arena: ${skinObj.name}`;
+    el.quickplaySubtitle.textContent = `Primero a ${QUICK_WIN_SCORE} puntos · Arena: ${skinObj.name}`;
+
+    if (el.quickplayPowerupsToggle) {
+      el.quickplayPowerupsToggle.setAttribute('aria-pressed', String(settings.powerUps));
+      el.quickplayPowerupsToggle.textContent = settings.powerUps
+        ? 'Orbes de Poder: ACTIVADOS'
+        : 'Orbes de Poder: DESACTIVADOS';
+    }
 
     updateHudLabels();
     updateScoreboard();
@@ -1922,6 +2304,7 @@
   function renderSkinsGrid() {
     if (!el.skinsGrid) return;
     el.skinsGrid.innerHTML = '';
+    if (el.shopCoinsPill) el.shopCoinsPill.textContent = `${profile.coins} ◈`;
 
     el.tournamentSkinToggle.setAttribute('aria-pressed', String(tournamentUseEquippedSkin));
     el.tournamentSkinToggle.textContent = tournamentUseEquippedSkin
@@ -1933,13 +2316,15 @@
       const skin = SKINS[id];
       const isUnlocked = unlockedSkins.has(id);
       const isEquipped = equippedSkin === id;
+      const canBuy = !isUnlocked && skin.price > 0 && profile.coins >= skin.price;
 
       const card = document.createElement('button');
       card.type = 'button';
       card.dataset.skin = id;
-      card.className = 'skin-card' + (isEquipped ? ' equipped' : '') + (isUnlocked ? '' : ' locked');
+      card.className = 'skin-card' +
+        (isEquipped ? ' equipped' : '') +
+        (canBuy ? ' buyable' : isUnlocked ? '' : ' locked');
       card.setAttribute('role', 'listitem');
-      card.setAttribute('aria-disabled', String(!isUnlocked));
 
       const preview = document.createElement('div');
       preview.className = 'skin-preview';
@@ -1970,8 +2355,19 @@
       nameEl.textContent = skin.name;
 
       const tagEl = document.createElement('span');
-      tagEl.className = 'skin-tag ' + (isEquipped ? 'equipped' : isUnlocked ? 'unlocked' : 'locked');
-      tagEl.textContent = isEquipped ? 'EQUIPADA' : isUnlocked ? 'EQUIPAR' : 'BLOQUEADA';
+      if (isEquipped) {
+        tagEl.className = 'skin-tag equipped';
+        tagEl.textContent = 'EQUIPADA';
+      } else if (isUnlocked) {
+        tagEl.className = 'skin-tag unlocked';
+        tagEl.textContent = 'EQUIPAR';
+      } else if (skin.price > 0) {
+        tagEl.className = 'skin-tag ' + (canBuy ? 'buyable' : 'locked');
+        tagEl.textContent = `${skin.price} ◈`;
+      } else {
+        tagEl.className = 'skin-tag locked';
+        tagEl.textContent = 'TORNEO';
+      }
 
       head.appendChild(nameEl);
       head.appendChild(tagEl);
@@ -1983,18 +2379,232 @@
       card.appendChild(preview);
       card.appendChild(head);
       card.appendChild(desc);
-
       card.addEventListener('click', () => {
         unlockAudio();
-        if (unlockedSkins.has(id)) {
-          equipSkin(id);
-          Sound.click();
-        } else {
-          Sound.wall();
-        }
+        buyOrEquipSkin(id);
       });
-
       el.skinsGrid.appendChild(card);
+    }
+  }
+
+  function renderTrailsGrid() {
+    if (!el.trailsGrid) return;
+    el.trailsGrid.innerHTML = '';
+    if (el.shopCoinsPill) el.shopCoinsPill.textContent = `${profile.coins} ◈`;
+
+    for (let i = 0; i < TRAIL_ORDER.length; i++) {
+      const id = TRAIL_ORDER[i];
+      const tr = TRAILS[id];
+      const isUnlocked = unlockedTrails.has(id);
+      const isEquipped = equippedTrail === id;
+      const canBuy = !isUnlocked && profile.coins >= tr.price;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.dataset.trail = id;
+      card.className = 'skin-card' +
+        (isEquipped ? ' equipped' : '') +
+        (canBuy ? ' buyable' : isUnlocked ? '' : ' locked');
+      card.setAttribute('role', 'listitem');
+
+      const preview = document.createElement('div');
+      preview.className = 'skin-preview';
+      preview.style.background = tr.previewBg;
+
+      const head = document.createElement('div');
+      head.className = 'skin-card-head';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'skin-name';
+      nameEl.textContent = tr.name;
+
+      const tagEl = document.createElement('span');
+      if (isEquipped) {
+        tagEl.className = 'skin-tag equipped';
+        tagEl.textContent = 'EQUIPADA';
+      } else if (isUnlocked) {
+        tagEl.className = 'skin-tag unlocked';
+        tagEl.textContent = 'EQUIPAR';
+      } else {
+        tagEl.className = 'skin-tag ' + (canBuy ? 'buyable' : 'locked');
+        tagEl.textContent = `${tr.price} ◈`;
+      }
+
+      head.appendChild(nameEl);
+      head.appendChild(tagEl);
+
+      const desc = document.createElement('p');
+      desc.className = 'skin-desc';
+      desc.textContent = tr.desc;
+
+      card.appendChild(preview);
+      card.appendChild(head);
+      card.appendChild(desc);
+      card.addEventListener('click', () => {
+        unlockAudio();
+        buyOrEquipTrail(id);
+      });
+      el.trailsGrid.appendChild(card);
+    }
+  }
+
+  function setShopTab(tab) {
+    shopTab = tab === 'trails' ? 'trails' : 'arenas';
+    if (el.tabArenas) {
+      el.tabArenas.classList.toggle('selected', shopTab === 'arenas');
+      el.tabArenas.setAttribute('aria-selected', String(shopTab === 'arenas'));
+    }
+    if (el.tabTrails) {
+      el.tabTrails.classList.toggle('selected', shopTab === 'trails');
+      el.tabTrails.setAttribute('aria-selected', String(shopTab === 'trails'));
+    }
+    if (el.skinsGrid) el.skinsGrid.classList.toggle('hidden', shopTab !== 'arenas');
+    if (el.trailsGrid) el.trailsGrid.classList.toggle('hidden', shopTab !== 'trails');
+    if (shopTab === 'arenas') renderSkinsGrid();
+    else renderTrailsGrid();
+  }
+
+  function renderMissionsPanel() {
+    if (daily.date !== getTodayKey()) daily = loadDailyState();
+    if (el.missionsStreakPill) el.missionsStreakPill.textContent = `RACHA: ${profile.dailyStreak} DÍAS`;
+    if (el.missionsCoinsPill) el.missionsCoinsPill.textContent = `${profile.coins} ◈`;
+    if (!el.missionsList) return;
+    el.missionsList.innerHTML = '';
+
+    let completed = 0;
+    for (let i = 0; i < daily.missions.length; i++) {
+      const m = daily.missions[i];
+      if (m.done) completed++;
+
+      const card = document.createElement('div');
+      card.className = 'mission-card' + (m.done ? ' done' : '');
+      card.setAttribute('role', 'listitem');
+
+      const main = document.createElement('div');
+      main.className = 'mission-main';
+
+      const title = document.createElement('div');
+      title.className = 'mission-title';
+      title.textContent = m.title;
+
+      const barWrap = document.createElement('div');
+      barWrap.className = 'mission-bar-wrap';
+
+      const bar = document.createElement('div');
+      bar.className = 'mission-bar';
+      const fill = document.createElement('div');
+      fill.className = 'mission-bar-fill';
+      fill.style.width = `${Math.min(100, Math.round((m.progress / m.target) * 100))}%`;
+      bar.appendChild(fill);
+
+      const prog = document.createElement('span');
+      prog.className = 'mission-prog';
+      prog.textContent = `${m.progress}/${m.target}`;
+
+      barWrap.appendChild(bar);
+      barWrap.appendChild(prog);
+      main.appendChild(title);
+      main.appendChild(barWrap);
+
+      const reward = document.createElement('span');
+      reward.className = 'mission-reward';
+      reward.textContent = m.done ? '✓ COBRADA' : `+${m.reward} ◈`;
+
+      card.appendChild(main);
+      card.appendChild(reward);
+      el.missionsList.appendChild(card);
+    }
+
+    const allDone = completed === daily.missions.length;
+    if (el.missionsClaimBonusBtn) {
+      el.missionsClaimBonusBtn.classList.toggle('hidden', !(allDone && !daily.bonusClaimed));
+    }
+    if (el.missionsBonusText) {
+      if (daily.bonusClaimed) {
+        el.missionsBonusText.textContent = '✓ ¡Cofre Diario cobrado! Volvé mañana para mantener tu racha.';
+      } else if (allDone) {
+        el.missionsBonusText.textContent = '¡Todas las misiones completas! Cobrá tu Cofre Diario:';
+      } else {
+        el.missionsBonusText.textContent = `Completá las 3 misiones de hoy (${completed}/3) para el Cofre Diario (+150 ◈)`;
+      }
+    }
+  }
+
+  function renderTrophiesPanel() {
+    if (el.recTournaments) el.recTournaments.textContent = records.tournamentsWon;
+    if (el.recStreak) el.recStreak.textContent = records.bestWinStreak;
+    if (el.recRally) el.recRally.textContent = records.maxRally;
+    if (el.recSupers) el.recSupers.textContent = records.totalSuperShots;
+    if (el.trophiesCountBadge) el.trophiesCountBadge.textContent = `${unlockedTrophies.size} / ${TROPHIES.length}`;
+    if (!el.trophiesGrid) return;
+    el.trophiesGrid.innerHTML = '';
+
+    for (let i = 0; i < TROPHIES.length; i++) {
+      const t = TROPHIES[i];
+      const unlocked = unlockedTrophies.has(t.id);
+
+      const card = document.createElement('div');
+      card.className = 'trophy-card ' + (unlocked ? 'unlocked' : 'locked');
+      card.dataset.trophy = t.id;
+      card.setAttribute('role', 'listitem');
+
+      const medal = document.createElement('div');
+      medal.className = 'trophy-medal';
+      medal.textContent = unlocked ? t.icon : '?';
+
+      const info = document.createElement('div');
+      info.className = 'trophy-info';
+
+      const top = document.createElement('div');
+      top.className = 'trophy-top';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'trophy-name';
+      nameEl.textContent = t.name;
+
+      const tagEl = document.createElement('span');
+      tagEl.className = 'skin-tag ' + (unlocked ? 'equipped' : 'locked');
+      if (unlocked) {
+        tagEl.textContent = 'LISTO';
+      } else if (t.metric === 'skinsCount') {
+        tagEl.textContent = `${unlockedSkins.size}/${t.target}`;
+      } else if (t.metric !== 'cleanSheet' && t.metric !== 'dailyComplete') {
+        tagEl.textContent = `${Math.min(records[t.metric] || 0, t.target)}/${t.target}`;
+      } else {
+        tagEl.textContent = 'BLOQUEADO';
+      }
+
+      top.appendChild(nameEl);
+      top.appendChild(tagEl);
+
+      const desc = document.createElement('p');
+      desc.className = 'trophy-desc';
+      desc.textContent = t.desc;
+
+      info.appendChild(top);
+      info.appendChild(desc);
+      card.appendChild(medal);
+      card.appendChild(info);
+      el.trophiesGrid.appendChild(card);
+    }
+  }
+
+  function renderSettingsPanel() {
+    resetConfirmArmed = false;
+    if (el.resetProgressBtn) el.resetProgressBtn.textContent = 'BORRAR PROGRESO';
+
+    const pairs = [
+      [el.setMusicBtn, el.setMusicVal, !Music.muted],
+      [el.setSfxBtn, el.setSfxVal, !Sound.muted],
+      [el.setHapticsBtn, el.setHapticsVal, settings.haptics],
+      [el.setPowerupsBtn, el.setPowerupsVal, settings.powerUps],
+    ];
+    for (let i = 0; i < pairs.length; i++) {
+      const [btn, val, on] = pairs[i];
+      if (!btn || !val) continue;
+      btn.setAttribute('aria-pressed', String(on));
+      val.textContent = on ? 'ON' : 'OFF';
+      val.classList.toggle('on', on);
     }
   }
 
@@ -2006,12 +2616,8 @@
       const node = document.createElement('span');
       let cls = 'step-node';
       let prefix = `${i + 1}.`;
-      if (tournament.completedRounds[i]) {
-        cls += ' done';
-        prefix = '✓';
-      } else if (i === tournament.currentRound) {
-        cls += ' current';
-      }
+      if (tournament.completedRounds[i]) { cls += ' done'; prefix = '✓'; }
+      else if (i === tournament.currentRound) { cls += ' current'; }
       node.className = cls;
       node.textContent = `${prefix} ${r.shortName}`;
       el.tournamentStepper.appendChild(node);
@@ -2024,6 +2630,7 @@
     clearActiveTouches();
     clearCallouts();
     clearParticles();
+    clearRings();
     resetPaddles();
     resetBall(false);
 
@@ -2055,10 +2662,15 @@
     el.tournamentArenaName.textContent = SKINS[arenaSkinId].arenaTitle;
     el.tournamentRivalDesc.textContent =
       `Rival: ${round.rivalName} · ${round.aiStyle} · Primero a ${TOURNAMENT_WIN_SCORE}`;
-
     el.tournamentResetBtn.classList.toggle('hidden', tournament.currentRound === 0);
 
     setOverlay('intermission');
+    renderStatic();
+  }
+
+  function openOnboarding() {
+    game.state = 'onboarding';
+    setOverlay('onboarding');
     renderStatic();
   }
 
@@ -2071,72 +2683,20 @@
     renderStatic();
   }
 
-  function openSkinsMenu() {
-    game.state = 'skins';
+  function openMissionsMenu() {
+    game.state = 'missions';
     applySkin(equippedSkin);
-    renderSkinsGrid();
-    setOverlay('skins');
+    renderMissionsPanel();
+    setOverlay('missions');
     renderStatic();
   }
 
-  function renderTrophiesPanel() {
-    if (el.recTournaments) el.recTournaments.textContent = records.tournamentsWon;
-    if (el.recStreak) el.recStreak.textContent = records.bestWinStreak;
-    if (el.recRally) el.recRally.textContent = records.maxRally;
-    if (el.recSupers) el.recSupers.textContent = records.totalSuperShots;
-    if (el.trophiesCountBadge) {
-      el.trophiesCountBadge.textContent = `${unlockedTrophies.size} / ${TROPHIES.length}`;
-    }
-    if (!el.trophiesGrid) return;
-    el.trophiesGrid.innerHTML = '';
-
-    for (let i = 0; i < TROPHIES.length; i++) {
-      const t = TROPHIES[i];
-      const unlocked = unlockedTrophies.has(t.id);
-
-      const card = document.createElement('div');
-      card.className = 'trophy-card ' + (unlocked ? 'unlocked' : 'locked');
-      card.dataset.trophy = t.id;
-      card.setAttribute('role', 'listitem');
-
-      const medal = document.createElement('div');
-      medal.className = 'trophy-medal';
-      medal.textContent = unlocked ? t.icon : '?';
-
-      const info = document.createElement('div');
-      info.className = 'trophy-info';
-
-      const top = document.createElement('div');
-      top.className = 'trophy-top';
-
-      const nameEl = document.createElement('span');
-      nameEl.className = 'trophy-name';
-      nameEl.textContent = t.name;
-
-      const tagEl = document.createElement('span');
-      tagEl.className = 'skin-tag ' + (unlocked ? 'equipped' : 'locked');
-      if (unlocked) {
-        tagEl.textContent = 'DESBLOQUEADO';
-      } else if (t.metric !== 'cleanSheet') {
-        const cur = Math.min(records[t.metric] || 0, t.target);
-        tagEl.textContent = `${cur}/${t.target}`;
-      } else {
-        tagEl.textContent = 'BLOQUEADO';
-      }
-
-      top.appendChild(nameEl);
-      top.appendChild(tagEl);
-
-      const desc = document.createElement('p');
-      desc.className = 'trophy-desc';
-      desc.textContent = t.desc;
-
-      info.appendChild(top);
-      info.appendChild(desc);
-      card.appendChild(medal);
-      card.appendChild(info);
-      el.trophiesGrid.appendChild(card);
-    }
+  function openSkinsMenu() {
+    game.state = 'skins';
+    applySkin(equippedSkin);
+    setShopTab(shopTab);
+    setOverlay('skins');
+    renderStatic();
   }
 
   function openTrophiesMenu() {
@@ -2144,6 +2704,14 @@
     applySkin(equippedSkin);
     renderTrophiesPanel();
     setOverlay('trophies');
+    renderStatic();
+  }
+
+  function openSettingsMenu() {
+    game.state = 'settings';
+    applySkin(equippedSkin);
+    renderSettingsPanel();
+    setOverlay('settings');
     renderStatic();
   }
 
@@ -2171,6 +2739,7 @@
   function resetPaddle(p) {
     p.prevX = p.baseX;
     p.x = p.baseX;
+    p.h = PADDLE_H;
     p.y = H / 2 - PADDLE_H / 2;
     p.vy = 0;
     p.flash = 0;
@@ -2180,6 +2749,8 @@
     p.smashSwipeTimer = 0;
     p.smashSwipeDir = 0;
     p.smashFlash = 0;
+    p.sizeTimer = 0;
+    p.shield = false;
   }
 
   function resetAIForServe(servingTowardAI) {
@@ -2200,6 +2771,12 @@
     } else {
       ai.target = H / 2;
     }
+  }
+
+  function resetOrb() {
+    orb.active = false;
+    orb.pulse = 0;
+    orb.spawnTimer = rand(ORB_SPAWN_MIN, ORB_SPAWN_MAX);
   }
 
   function resetPaddles() {
@@ -2226,27 +2803,27 @@
     ball.isFurious = false;
     ball.curve = 0;
     ball.emberTimer = 0;
+    ball.lastHitBy = null;
     clearTrail();
     game.rally = 0;
     game.shake = 0;
+    game.hitStop = 0;
+    resetOrb();
     resetAIForServe(false);
   }
 
   function startMatch(modeOverride) {
     unlockAudio();
-    if (gameoverSoundTimer) {
-      clearTimeout(gameoverSoundTimer);
-      gameoverSoundTimer = 0;
-    }
-    if (modeOverride) {
-      game.mode = modeOverride;
-    }
+    if (gameoverSoundTimer) { clearTimeout(gameoverSoundTimer); gameoverSoundTimer = 0; }
+    if (modeOverride) game.mode = modeOverride;
 
     game.scores.player = 0;
     game.scores.ai = 0;
     game.survivalHits = 0;
     game.survivalLevel = 1;
     game.survivalNewRecord = false;
+    game.matchCoins = 0;
+    game.matchXp = 0;
     game.lastUnlockedSkin = null;
     game.tournamentChampionRun = false;
 
@@ -2260,6 +2837,7 @@
 
     clearParticles();
     clearCallouts();
+    clearRings();
     resetPaddles();
     updateHudLabels();
     updateScoreboard();
@@ -2291,6 +2869,7 @@
     ball.isSmash = false;
     ball.isFurious = false;
     ball.curve = 0;
+    ball.lastHitBy = null;
     ball.vx = game.serveDir * Math.cos(angle) * ball.speed;
     ball.vy = Math.sin(angle) * ball.speed;
     game.state = 'playing';
@@ -2323,13 +2902,8 @@
   }
 
   function goToMenu() {
-    if (gameoverSoundTimer) {
-      clearTimeout(gameoverSoundTimer);
-      gameoverSoundTimer = 0;
-    }
-    if (game.mode === MODES.SURVIVAL) {
-      commitSurvivalRecord();
-    }
+    if (gameoverSoundTimer) { clearTimeout(gameoverSoundTimer); gameoverSoundTimer = 0; }
+    if (game.mode === MODES.SURVIVAL) commitSurvivalRecord();
     game.state = 'menu';
     game.mode = MODES.TOURNAMENT;
     game.scores.player = game.scores.ai = 0;
@@ -2338,6 +2912,7 @@
     game.survivalNewRecord = false;
     clearParticles();
     clearCallouts();
+    clearRings();
     resetPaddles();
     resetBall(false);
     applySkin(equippedSkin);
@@ -2346,8 +2921,19 @@
     renderStatic();
   }
 
+  function showRewardsStrip() {
+    if (!el.resultRewards) return;
+    if (game.matchCoins > 0 || game.matchXp > 0) {
+      el.resultRewards.textContent = `+${game.matchCoins} ◈ Monedas · +${game.matchXp} XP · NV. ${profile.level}`;
+      el.resultRewards.classList.remove('hidden');
+    } else {
+      el.resultRewards.classList.add('hidden');
+    }
+  }
+
   function registerSurvivalHit(isBonus) {
     game.survivalHits += 1;
+    grantRewards(isBonus ? 5 : 1, isBonus ? 8 : 2, true);
     const brokeRecord = commitSurvivalRecord();
     const nextLevel = Math.floor(game.survivalHits / SURVIVAL_HITS_PER_LEVEL) + 1;
     const leveledUp = nextLevel > game.survivalLevel;
@@ -2361,13 +2947,9 @@
       spawnSparks(ai.x, ai.y + ai.h / 2, -1, 14, COLOR_IDX_SMASH_ORANGE, 1.2);
     }
 
-    if (brokeRecord) {
-      updateScoreboard('both');
-    } else if (leveledUp || isBonus) {
-      updateScoreboard('player');
-    } else {
-      el.scorePlayer.textContent = game.survivalHits;
-    }
+    if (brokeRecord) updateScoreboard('both');
+    else if (leveledUp || isBonus) updateScoreboard('player');
+    else el.scorePlayer.textContent = game.survivalHits;
   }
 
   function pointScored(who) {
@@ -2377,6 +2959,7 @@
         Sound.score(true);
         game.shake = 8;
         spawnSparks(W, ball.y, -1, 18, COLOR_IDX_PLAYER, 1.4);
+        spawnRing(W - 8, ball.y, 70, activeSkin.playerColor, 0.32);
         spawnCallout('¡IA SUPERADA! +1', W / 2, H / 2 - 48, activeSkin.playerColor, 0.95);
         game.serveDir = -1;
         startCountdown(SURVIVAL_RESERVE_COUNTDOWN, true);
@@ -2390,26 +2973,21 @@
     }
 
     game.scores[who] += 1;
+    if (who === 'player') {
+      grantRewards(5, 8, true);
+      advanceDailyMission('points', 1);
+    }
     updateScoreboard(who);
     Sound.score(who === 'player');
     game.shake = 9;
 
     const x = who === 'player' ? W : 0;
-    spawnSparks(
-      x,
-      ball.y,
-      who === 'player' ? -1 : 1,
-      20,
-      who === 'player' ? COLOR_IDX_PLAYER : COLOR_IDX_AI,
-      1.5
-    );
+    spawnSparks(x, ball.y, who === 'player' ? -1 : 1, 20, who === 'player' ? COLOR_IDX_PLAYER : COLOR_IDX_AI, 1.5);
+    spawnRing(x, ball.y, 80, who === 'player' ? activeSkin.playerColor : activeSkin.aiColor, 0.35);
 
     if (game.scores[who] >= game.winScore) {
-      if (game.mode === MODES.TOURNAMENT) {
-        handleTournamentMatchEnd(who === 'player');
-      } else {
-        endMatch(who === 'player');
-      }
+      if (game.mode === MODES.TOURNAMENT) handleTournamentMatchEnd(who === 'player');
+      else endMatch(who === 'player');
       return;
     }
     game.serveDir = who === 'player' ? 1 : -1;
@@ -2425,7 +3003,6 @@
       game.lastUnlockedSkin = unlockedNow;
 
       if (round.index < TOURNAMENT_ROUNDS.length - 1) {
-        // Avanza a la siguiente ronda y muestra pantalla intermedia
         tournament.currentRound = round.index + 1;
         saveTournamentProgress();
         recordOnePlayerMatchOutcome(true, game.scores.ai);
@@ -2444,18 +3021,21 @@
       tournament.completedRounds = [false, false, false, false];
       saveTournamentProgress();
       records.tournamentsWon = Math.max(records.tournamentsWon + 1, tournament.tournamentsWon);
+      grantRewards(120, 150, true);
       recordOnePlayerMatchOutcome(true, game.scores.ai);
       game.tournamentChampionRun = true;
 
       game.state = 'gameover';
       clearActiveTouches();
       clearCallouts();
+      clearRings();
       resetBall(false);
       clearParticles();
 
       el.resultTitle.textContent = '¡GRAN CAMPEÓN!';
       el.resultTitle.className = 'overlay-title record';
       el.resultScore.textContent = `${game.scores.player} — ${game.scores.ai}`;
+      showRewardsStrip();
 
       if (unlockedNow && SKINS[unlockedNow]) {
         el.resultUnlockBanner.textContent = `★ SKIN DESBLOQUEADA: ${SKINS[unlockedNow].name.toUpperCase()}`;
@@ -2469,7 +3049,7 @@
       el.resultDetail.classList.remove('hidden');
 
       el.restartBtn.textContent = 'NUEVO TORNEO';
-      el.gameoverExtraBtn.textContent = 'CANCHAS / SKINS';
+      el.gameoverExtraBtn.textContent = 'TIENDA / SKINS';
       el.gameoverExtraBtn.classList.remove('hidden');
 
       gameoverSoundTimer = setTimeout(() => {
@@ -2483,17 +3063,18 @@
       return;
     }
 
-    // Derrota en una ronda del Torneo: permite reintentar esa misma ronda o empezar de cero
     recordOnePlayerMatchOutcome(false, game.scores.ai);
     game.state = 'gameover';
     clearActiveTouches();
     clearCallouts();
+    clearRings();
     resetBall(false);
     clearParticles();
 
     el.resultTitle.textContent = 'ELIMINADO';
     el.resultTitle.className = 'overlay-title lose';
     el.resultScore.textContent = `${game.scores.player} — ${game.scores.ai}`;
+    showRewardsStrip();
     el.resultUnlockBanner.classList.add('hidden');
     el.resultDetail.textContent =
       `Caíste en ${round.stageName} (Ronda ${round.index + 1}/4) ante ${round.rivalName}`;
@@ -2503,11 +3084,7 @@
     el.gameoverExtraBtn.textContent = 'NUEVO TORNEO';
     el.gameoverExtraBtn.classList.toggle('hidden', tournament.currentRound === 0);
 
-    gameoverSoundTimer = setTimeout(() => {
-      gameoverSoundTimer = 0;
-      Sound.lose();
-    }, 300);
-
+    gameoverSoundTimer = setTimeout(() => { gameoverSoundTimer = 0; Sound.lose(); }, 300);
     setOverlay('gameover');
     renderStatic();
   }
@@ -2516,24 +3093,29 @@
     game.state = 'gameover';
     clearActiveTouches();
     clearCallouts();
+    clearRings();
     resetBall(false);
     clearParticles();
 
     el.resultUnlockBanner.classList.add('hidden');
     el.resultDetail.classList.add('hidden');
-    el.restartBtn.textContent = 'REINICIAR';
+    el.restartBtn.textContent = 'REVANCHA';
     el.gameoverExtraBtn.classList.add('hidden');
 
     if (game.mode === MODES.TWO_P) {
+      grantRewards(15, 25, true);
+      advanceDailyMission('matches', 1);
       el.resultTitle.textContent = playerWon ? '¡GANA J1!' : '¡GANA J2!';
       el.resultTitle.className = 'overlay-title ' + (playerWon ? 'win' : 'lose');
       el.resultScore.textContent = `${game.scores.player} — ${game.scores.ai}`;
+      showRewardsStrip();
       gameoverSoundTimer = setTimeout(() => { gameoverSoundTimer = 0; Sound.win(); }, 320);
     } else {
       recordOnePlayerMatchOutcome(playerWon, game.scores.ai);
       el.resultTitle.textContent = playerWon ? '¡VICTORIA!' : 'DERROTA';
       el.resultTitle.className = 'overlay-title ' + (playerWon ? 'win' : 'lose');
       el.resultScore.textContent = `${game.scores.player} — ${game.scores.ai}`;
+      showRewardsStrip();
       gameoverSoundTimer = setTimeout(() => {
         gameoverSoundTimer = 0;
         if (playerWon) Sound.win();
@@ -2548,26 +3130,25 @@
   function endSurvivalMatch() {
     const isNewRecord = game.survivalNewRecord && game.survivalHits > 0;
     commitSurvivalRecord();
+    advanceDailyMission('matches', 1);
+    grantRewards(Math.min(40, Math.floor(game.survivalHits * 1.5)), Math.min(60, game.survivalHits * 2), true);
 
     game.state = 'gameover';
     clearActiveTouches();
     clearCallouts();
+    clearRings();
     resetBall(false);
     clearParticles();
 
     const hitsWord = game.survivalHits === 1 ? 'GOLPE' : 'GOLPES';
-    if (isNewRecord) {
-      el.resultTitle.textContent = '¡NUEVO RÉCORD!';
-      el.resultTitle.className = 'overlay-title record';
-    } else {
-      el.resultTitle.textContent = 'FIN DE RACHA';
-      el.resultTitle.className = 'overlay-title lose';
-    }
+    el.resultTitle.textContent = isNewRecord ? '¡NUEVO RÉCORD!' : 'FIN DE RACHA';
+    el.resultTitle.className = 'overlay-title ' + (isNewRecord ? 'record' : 'lose');
     el.resultScore.textContent = `${game.survivalHits} ${hitsWord}`;
+    showRewardsStrip();
     el.resultUnlockBanner.classList.add('hidden');
     el.resultDetail.textContent = `IA Nivel ${game.survivalLevel} · Récord: ${game.survivalBest}`;
     el.resultDetail.classList.remove('hidden');
-    el.restartBtn.textContent = 'REINICIAR';
+    el.restartBtn.textContent = 'REINTENTAR';
     el.gameoverExtraBtn.classList.add('hidden');
 
     gameoverSoundTimer = setTimeout(() => {
@@ -2590,8 +3171,7 @@
       const a = rand(-Math.PI / 2.6, Math.PI / 2.6);
       const s = rand(120, 400) * power;
       const life = rand(0.22, 0.52);
-      pX[idx] = x;
-      pY[idx] = y;
+      pX[idx] = x; pY[idx] = y;
       pVx[idx] = Math.cos(a) * s * dir;
       pVy[idx] = Math.sin(a) * s;
       pLife[idx] = life;
@@ -2610,28 +3190,107 @@
       if (life <= 0) {
         const last = --particleCount;
         if (i !== last) {
-          pX[i] = pX[last];
-          pY[i] = pY[last];
-          pVx[i] = pVx[last];
-          pVy[i] = pVy[last];
-          pLife[i] = pLife[last];
-          pInvMax[i] = pInvMax[last];
-          pSize[i] = pSize[last];
-          pColor[i] = pColor[last];
+          pX[i] = pX[last]; pY[i] = pY[last];
+          pVx[i] = pVx[last]; pVy[i] = pVy[last];
+          pLife[i] = pLife[last]; pInvMax[i] = pInvMax[last];
+          pSize[i] = pSize[last]; pColor[i] = pColor[last];
         }
       } else {
         pLife[i] = life;
-        pVx[i] *= drag;
-        pVy[i] *= drag;
-        pX[i] += pVx[i] * dt;
-        pY[i] += pVy[i] * dt;
+        pVx[i] *= drag; pVy[i] *= drag;
+        pX[i] += pVx[i] * dt; pY[i] += pVy[i] * dt;
       }
       i--;
     }
   }
 
   // ==========================================================
-  //  Física (incluye Remate y efecto / Smash)
+  //  Orbes de Poder en Cancha
+  // ==========================================================
+  function setPaddleHeight(p, targetH) {
+    const center = p.y + p.h * 0.5;
+    p.h = targetH;
+    p.y = clamp(center - p.h * 0.5, 0, H - p.h);
+  }
+
+  function applyOrbEffect(collector, rival, typeObj) {
+    if (typeObj.type === 'big') {
+      setPaddleHeight(collector, PADDLE_BIG_H);
+      collector.sizeTimer = ORB_BIG_DURATION;
+    } else if (typeObj.type === 'shrink') {
+      setPaddleHeight(rival, PADDLE_SMALL_H);
+      rival.sizeTimer = ORB_SHRINK_DURATION;
+    } else if (typeObj.type === 'shield') {
+      collector.shield = true;
+    } else if (typeObj.type === 'charge') {
+      const prev = collector.power;
+      collector.power = Math.min(100, collector.power + 50);
+      updatePowerBars();
+      if (prev < 100 && collector.power >= 100) Sound.powerReady();
+    }
+  }
+
+  function updateOrb(dt) {
+    if (!settings.powerUps || game.mode === MODES.SURVIVAL) {
+      orb.active = false;
+      return;
+    }
+
+    // Temporizadores de tamaño temporal de paletas
+    if (player.sizeTimer > 0) {
+      player.sizeTimer -= dt;
+      if (player.sizeTimer <= 0) { player.sizeTimer = 0; setPaddleHeight(player, PADDLE_H); }
+    }
+    if (ai.sizeTimer > 0) {
+      ai.sizeTimer -= dt;
+      if (ai.sizeTimer <= 0) { ai.sizeTimer = 0; setPaddleHeight(ai, PADDLE_H); }
+    }
+
+    if (!orb.active) {
+      orb.spawnTimer -= dt;
+      if (orb.spawnTimer <= 0 && game.rally >= 1) {
+        const pick = ORB_TYPES[Math.floor(Math.random() * ORB_TYPES.length)];
+        orb.active = true;
+        orb.type = pick.type;
+        orb.symbol = pick.symbol;
+        orb.color = pick.color;
+        orb.label = pick.label;
+        orb.x = rand(W * 0.36, W * 0.64);
+        orb.y = rand(110, H - 110);
+        orb.pulse = 0;
+        spawnRing(orb.x, orb.y, 44, orb.color, 0.3);
+      }
+      return;
+    }
+
+    orb.pulse += dt * 4.5;
+    const dx = ball.x - orb.x;
+    const dy = ball.y - orb.y;
+    const hitR = orb.r + BALL_R + 2;
+    if (dx * dx + dy * dy <= hitR * hitR) {
+      const collectorIsPlayer = ball.lastHitBy !== 'ai';
+      const collector = collectorIsPlayer ? player : ai;
+      const rival = collectorIsPlayer ? ai : player;
+      const typeObj = ORB_TYPES.find((o) => o.type === orb.type) || ORB_TYPES[0];
+      applyOrbEffect(collector, rival, typeObj);
+
+      if (collectorIsPlayer) {
+        grantRewards(4, 6, true);
+        advanceDailyMission('orbs', 1);
+      }
+
+      Sound.orbPickup();
+      triggerHaptic(20);
+      spawnSparks(orb.x, orb.y, ball.vx >= 0 ? 1 : -1, 14, COLOR_IDX_ACCENT, 1.15);
+      spawnRing(orb.x, orb.y, 64, orb.color, 0.32);
+      spawnCallout(orb.label, clamp(orb.x, 120, W - 120), clamp(orb.y - 26, 44, H - 30), orb.color, 0.9);
+      orb.active = false;
+      orb.spawnTimer = rand(ORB_SPAWN_MIN, ORB_SPAWN_MAX);
+    }
+  }
+
+  // ==========================================================
+  //  Física: Smash, Barra de Poder, Pelota Furiosa y Escudo
   // ==========================================================
   function circleRectHit(p) {
     const minX = p.prevX < p.x ? p.prevX : p.x;
@@ -2654,6 +3313,7 @@
     const isSmash = !isFuriousTrigger && (isForwardSmash || isSwipeSmash || isVelocitySmash || isEdgeSmash);
 
     ball.baseSpeed = Math.min(ball.baseSpeed * BALL_SPEEDUP, BALL_MAX_SPEED);
+    ball.lastHitBy = p === player ? 'player' : 'ai';
 
     const maxAngle = isFuriousTrigger
       ? MAX_BOUNCE_ANGLE * 0.72
@@ -2663,18 +3323,12 @@
     const angle = rel * maxAngle;
 
     let curveDir = 0;
-    if (isSwipeSmash && p.smashSwipeDir !== 0) {
-      curveDir = p.smashSwipeDir;
-    } else if (Math.abs(p.vy) > 90) {
-      curveDir = Math.sign(p.vy);
-    } else if (Math.abs(rel) > 0.12) {
-      curveDir = Math.sign(rel);
-    } else {
-      curveDir = ball.y > H / 2 ? -1 : 1;
-    }
+    if (isSwipeSmash && p.smashSwipeDir !== 0) curveDir = p.smashSwipeDir;
+    else if (Math.abs(p.vy) > 90) curveDir = Math.sign(p.vy);
+    else if (Math.abs(rel) > 0.12) curveDir = Math.sign(rel);
+    else curveDir = ball.y > H / 2 ? -1 : 1;
 
     if (isFuriousTrigger) {
-      // Súper Golpe: Pelota Furiosa (consumo total de la barra al 0%)
       p.power = 0;
       updatePowerBars();
 
@@ -2687,27 +3341,33 @@
       p.smashForwardTimer = 0;
       p.smashSwipeTimer = 0;
       p.smashFlash = 1;
+      game.hitStop = 0.06;
 
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try { navigator.vibrate(40); } catch (_) { /* ignorar si no soportado */ }
-      }
+      triggerHaptic(40);
       records.totalSuperShots += 1;
       saveRecords();
+      if (p === player) {
+        grantRewards(8, 12, true);
+        advanceDailyMission('furious', 1);
+      }
       checkTrophies(true);
     } else if (isSmash) {
       ball.speed = Math.min(Math.max(ball.baseSpeed * SMASH_SPEED_MULT, SMASH_MIN_SPEED), SMASH_MAX_SPEED);
       ball.isFurious = false;
       ball.isSmash = true;
       ball.emberTimer = 0;
-
-      const curveMag = (isForwardSmash && isSwipeSmash) ? SMASH_CURVE_COMBO : SMASH_CURVE_BASE;
-      ball.curve = curveDir * curveMag;
+      ball.curve = curveDir * ((isForwardSmash && isSwipeSmash) ? SMASH_CURVE_COMBO : SMASH_CURVE_BASE);
 
       p.smashForwardTimer = 0;
       p.smashSwipeTimer = 0;
       p.smashFlash = 1;
+      game.hitStop = 0.03;
 
-      // Cargar Barra de Poder (+34% por Smash -> 3 golpes = 100%)
+      if (p === player) {
+        grantRewards(2, 4, true);
+        advanceDailyMission('smash', 1);
+      }
+
       const prevPower = p.power;
       p.power = Math.min(100, p.power + POWER_PER_SMASH);
       updatePowerBars();
@@ -2722,7 +3382,6 @@
         );
       }
     } else {
-      // Golpe normal o devolución del rival: restaura velocidad normal
       ball.speed = ball.baseSpeed;
       ball.isFurious = false;
       ball.isSmash = false;
@@ -2734,9 +3393,11 @@
     ball.x = dir > 0 ? p.x + p.w + BALL_R : p.x - BALL_R;
 
     game.rally++;
+    advanceDailyMission('rally', game.rally);
     if (game.rally > records.maxRally) {
       records.maxRally = game.rally;
       saveRecords();
+      checkTrophies(true);
     }
     p.flash = 1;
 
@@ -2744,6 +3405,7 @@
       Sound.superShot();
       spawnSparks(ball.x, ball.y, dir, 18, COLOR_IDX_SMASH_ORANGE, 1.7);
       spawnSparks(ball.x, ball.y, dir, 14, COLOR_IDX_SMASH_RED, 1.4);
+      spawnRing(ball.x, ball.y, 76, '#f97316', 0.34);
       game.shake = Math.max(game.shake, 11.5);
       spawnCallout(
         '¡PELOTA FURIOSA!',
@@ -2756,6 +3418,7 @@
       Sound.smash();
       spawnSparks(ball.x, ball.y, dir, 14, COLOR_IDX_SMASH_ORANGE, 1.45);
       spawnSparks(ball.x, ball.y, dir, 8, COLOR_IDX_SMASH_RED, 1.15);
+      spawnRing(ball.x, ball.y, 50, '#fb923c', 0.25);
       game.shake = Math.max(game.shake, 7.5);
       spawnCallout(
         '¡SMASH!',
@@ -2767,19 +3430,12 @@
     } else {
       const ratio = clamp((ball.speed - BALL_START_SPEED) / (BALL_MAX_SPEED - BALL_START_SPEED), 0, 1);
       Sound.paddle(ratio);
-      spawnSparks(
-        ball.x,
-        ball.y,
-        dir,
-        8 + Math.round(ratio * 6),
-        p === player ? COLOR_IDX_PLAYER : COLOR_IDX_AI
-      );
+      spawnSparks(ball.x, ball.y, dir, 8 + Math.round(ratio * 6), p === player ? COLOR_IDX_PLAYER : COLOR_IDX_AI);
+      spawnRing(ball.x, ball.y, 32, p === player ? activeSkin.playerColor : activeSkin.aiColor, 0.2);
       game.shake = Math.max(game.shake, 2 + ratio * 3.5);
     }
 
-    if (game.mode === MODES.SURVIVAL) {
-      registerSurvivalHit(false);
-    }
+    if (game.mode === MODES.SURVIVAL) registerSurvivalHit(false);
   }
 
   function updateBall(dt) {
@@ -2801,17 +3457,13 @@
       if (ball.y - BALL_R < 0) {
         ball.y = BALL_R + (BALL_R - ball.y);
         ball.vy = Math.abs(ball.vy);
-        if (ball.isSmash) {
-          ball.curve = ball.curve < 0 ? -ball.curve * 0.4 : ball.curve * 0.65;
-        }
+        if (ball.isSmash) ball.curve = ball.curve < 0 ? -ball.curve * 0.4 : ball.curve * 0.65;
         Sound.wall();
         spawnSparks(ball.x, 0, 1, 4, ball.isSmash ? COLOR_IDX_SMASH_ORANGE : COLOR_IDX_ACCENT, 0.55);
       } else if (ball.y + BALL_R > H) {
         ball.y = H - BALL_R - (ball.y + BALL_R - H);
         ball.vy = -Math.abs(ball.vy);
-        if (ball.isSmash) {
-          ball.curve = ball.curve > 0 ? -ball.curve * 0.4 : ball.curve * 0.65;
-        }
+        if (ball.isSmash) ball.curve = ball.curve > 0 ? -ball.curve * 0.4 : ball.curve * 0.65;
         Sound.wall();
         spawnSparks(ball.x, H, 1, 4, ball.isSmash ? COLOR_IDX_SMASH_ORANGE : COLOR_IDX_ACCENT, 0.55);
       }
@@ -2822,6 +3474,40 @@
         hitPaddle(player, 1);
       } else if (ball.vx > 0 && ball.x <= aMaxX && circleRectHit(ai)) {
         hitPaddle(ai, -1);
+      }
+
+      // Escudo trasero: bloquea 1 gol y rebota la pelota!
+      if (ball.vx < 0 && player.shield && ball.x - BALL_R <= 8) {
+        player.shield = false;
+        ball.x = 8 + BALL_R;
+        ball.speed = ball.baseSpeed;
+        ball.isFurious = false;
+        ball.isSmash = false;
+        ball.curve = 0;
+        ball.vx = Math.abs(ball.vx) || ball.speed;
+        ball.lastHitBy = 'player';
+        game.hitStop = 0.04;
+        game.shake = Math.max(game.shake, 8.5);
+        Sound.shieldBreak();
+        triggerHaptic(30);
+        spawnSparks(10, ball.y, 1, 20, COLOR_IDX_PLAYER, 1.4);
+        spawnRing(10, ball.y, 68, '#38bdf8', 0.34);
+        spawnCallout('¡ESCUDO SALVADOR!', 126, clamp(ball.y - 24, 44, H - 30), '#38bdf8', 0.85);
+      } else if (ball.vx > 0 && ai.shield && ball.x + BALL_R >= W - 8) {
+        ai.shield = false;
+        ball.x = W - 8 - BALL_R;
+        ball.speed = ball.baseSpeed;
+        ball.isFurious = false;
+        ball.isSmash = false;
+        ball.curve = 0;
+        ball.vx = -(Math.abs(ball.vx) || ball.speed);
+        ball.lastHitBy = 'ai';
+        game.hitStop = 0.04;
+        game.shake = Math.max(game.shake, 8.5);
+        Sound.shieldBreak();
+        spawnSparks(W - 10, ball.y, -1, 20, COLOR_IDX_AI, 1.4);
+        spawnRing(W - 10, ball.y, 68, '#38bdf8', 0.34);
+        spawnCallout('¡ESCUDO ROTO!', W - 116, clamp(ball.y - 24, 44, H - 30), '#38bdf8', 0.85);
       }
 
       if (ball.x + BALL_R < 0 || ball.x - BALL_R > W) {
@@ -2835,9 +3521,7 @@
       if (ball.emberTimer <= 0) {
         ball.emberTimer = ball.isFurious ? FURIOUS_EMBER_INTERVAL : SMASH_EMBER_INTERVAL;
         spawnSparks(
-          ball.x,
-          ball.y,
-          ball.vx >= 0 ? -1 : 1,
+          ball.x, ball.y, ball.vx >= 0 ? -1 : 1,
           ball.isFurious ? 2 : 1,
           Math.random() < 0.55 ? COLOR_IDX_SMASH_ORANGE : COLOR_IDX_SMASH_RED,
           ball.isFurious ? 0.65 : 0.35
@@ -2847,7 +3531,7 @@
   }
 
   // ==========================================================
-  //  Jugadores e IA (con ángulos tácticos y lectura de rebotes)
+  //  Jugadores e IA (desvinculada del jugador humano + fix saque)
   // ==========================================================
   function triggerForwardLunge(paddle) {
     paddle.smashForwardTimer = SMASH_FORWARD_WINDOW;
@@ -2885,14 +3569,9 @@
       ctrl.anchorX += (ctrl.lastX - ctrl.anchorX) * Math.min(1, dt * 6.5);
     }
 
-    if (paddle.smashForwardTimer > 0) {
-      paddle.smashForwardTimer = Math.max(0, paddle.smashForwardTimer - dt);
-    } else {
-      paddle.lungeTarget = Math.max(0, paddle.lungeTarget - dt * 130);
-    }
-    if (paddle.smashSwipeTimer > 0) {
-      paddle.smashSwipeTimer = Math.max(0, paddle.smashSwipeTimer - dt);
-    }
+    if (paddle.smashForwardTimer > 0) paddle.smashForwardTimer = Math.max(0, paddle.smashForwardTimer - dt);
+    else paddle.lungeTarget = Math.max(0, paddle.lungeTarget - dt * 130);
+    if (paddle.smashSwipeTimer > 0) paddle.smashSwipeTimer = Math.max(0, paddle.smashSwipeTimer - dt);
 
     paddle.prevX = paddle.x;
     paddle.lunge += (paddle.lungeTarget - paddle.lunge) * Math.min(1, dt * 26);
@@ -2912,12 +3591,8 @@
   }
 
   function getActiveAIConfig() {
-    if (game.mode === MODES.TOURNAMENT) {
-      return (TOURNAMENT_ROUNDS[tournament.currentRound] || TOURNAMENT_ROUNDS[0]).ai;
-    }
-    if (game.mode === MODES.SURVIVAL) {
-      return getSurvivalAIConfig(game.survivalLevel);
-    }
+    if (game.mode === MODES.TOURNAMENT) return (TOURNAMENT_ROUNDS[tournament.currentRound] || TOURNAMENT_ROUNDS[0]).ai;
+    if (game.mode === MODES.SURVIVAL) return getSurvivalAIConfig(game.survivalLevel);
     return DIFFICULTY[game.difficulty];
   }
 
@@ -2932,11 +3607,9 @@
       if (dir !== ai.lastDir) {
         ai.lastDir = dir;
         ai.thinkTimer = 0;
-        // Elección táctica independiente (desvinculada del movimiento/toque del jugador humano)
         ai.aimDir = Math.random() < 0.5 ? -1 : 1;
 
         if (isServeBall && dir > 0) {
-          // En el saque hacia la IA reacciona de inmediato con margen seguro para no hacerse auto-punto
           ai.reactTimer = 0;
           ai.errorOffset = rand(-1, 1) * Math.min(cfg.error * 0.25, 14);
         } else {
@@ -2970,8 +3643,6 @@
                 const naiveY = clamp(ball.y + ball.vy * t, BALL_R, H - BALL_R);
                 predictedY = naiveY + (exactY - naiveY) * wallAnt;
               }
-
-              // En rondas tácticas/avanzadas busca golpear con el borde para abrir ángulos
               const edgeOffset = cfg.edgeAim > 0 ? -ai.aimDir * (ai.h * 0.34) * cfg.edgeAim : 0;
               ai.target = clamp(predictedY + edgeOffset + err, ai.h * 0.5, H - ai.h * 0.5);
             }
@@ -2999,13 +3670,20 @@
   //  Actualización
   // ==========================================================
   function update(dt, now) {
+    // Hit-stop breve en impactos fuertes para peso arcade
+    if (game.hitStop > 0) {
+      game.hitStop = Math.max(0, game.hitStop - dt);
+      updateParticles(dt * 0.35);
+      updateRings(dt * 0.6);
+      updateCallouts(dt * 0.5);
+      if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 25);
+      return;
+    }
+
     if (game.state === 'countdown') {
       updateHumanPaddle(player, controls[0], 1, dt, now);
-      if (game.mode === MODES.TWO_P) {
-        updateHumanPaddle(ai, controls[1], -1, dt, now);
-      } else {
-        updateAI(dt);
-      }
+      if (game.mode === MODES.TWO_P) updateHumanPaddle(ai, controls[1], -1, dt, now);
+      else updateAI(dt);
       game.countdown -= dt;
       const shown = Math.ceil(game.countdown);
       if (shown !== game.lastCountShown && shown > 0) {
@@ -3018,11 +3696,9 @@
       }
     } else if (game.state === 'playing') {
       updateHumanPaddle(player, controls[0], 1, dt, now);
-      if (game.mode === MODES.TWO_P) {
-        updateHumanPaddle(ai, controls[1], -1, dt, now);
-      } else {
-        updateAI(dt);
-      }
+      if (game.mode === MODES.TWO_P) updateHumanPaddle(ai, controls[1], -1, dt, now);
+      else updateAI(dt);
+      updateOrb(dt);
       updateBall(dt);
       if (game.state === 'playing') {
         pushTrail(ball.x, ball.y, ball.isFurious ? 2 : ball.isSmash ? 1 : 0);
@@ -3030,6 +3706,7 @@
     }
 
     updateParticles(dt);
+    updateRings(dt);
     updateCallouts(dt);
     if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 40);
     if (player.flash > 0) player.flash = Math.max(0, player.flash - dt * 4.5);
@@ -3039,25 +3716,106 @@
   }
 
   // ==========================================================
-  //  Renderizado ligero (solo drawImage y fillRect, cero shadowBlur)
+  //  Renderizado ligero (cero shadowBlur en runtime)
   // ==========================================================
+  function drawCourtCombo() {
+    if (game.state !== 'playing' || game.rally < 4) return;
+    const isFever = game.rally >= 10;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = isFever ? 0.28 : 0.16;
+    ctx.fillStyle = isFever ? '#fb923c' : activeSkin.playerColor;
+    ctx.font = activeSkin.pixelated
+      ? '900 42px "Courier New", ui-monospace, monospace'
+      : '900 44px "Segoe UI", system-ui, Roboto, sans-serif';
+    ctx.fillText(`×${game.rally}`, W / 2, H / 2);
+    if (isFever) {
+      ctx.font = '800 13px "Segoe UI", system-ui, Roboto, sans-serif';
+      ctx.fillText('¡FIEBRE!', W / 2, H / 2 + 32);
+    }
+    ctx.restore();
+  }
+
+  function drawShields() {
+    if (player.shield) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.fillRect(0, 0, 12, H);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(4, 0, 4, H);
+    }
+    if (ai.shield) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.fillRect(W - 12, 0, 12, H);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(W - 8, 0, 4, H);
+    }
+  }
+
+  function drawOrb() {
+    if (!orb.active) return;
+    const p = 1 + Math.sin(orb.pulse) * 0.1;
+    const r = orb.r * p;
+
+    ctx.fillStyle = orb.color;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath(); ctx.arc(orb.x, orb.y, r + 11, 0, Math.PI * 2); ctx.fill();
+
+    ctx.globalAlpha = 0.34;
+    ctx.beginPath(); ctx.arc(orb.x, orb.y, r + 4, 0, Math.PI * 2); ctx.fill();
+
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath(); ctx.arc(orb.x, orb.y, r - 2, 0, Math.PI * 2); ctx.fill();
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0b0f19';
+    ctx.font = '900 18px "Segoe UI", system-ui, Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(orb.symbol, orb.x, orb.y + 1);
+  }
+
+  function drawRings() {
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const r = rings[i];
+      if (!r.active) continue;
+      ctx.globalAlpha = clamp((r.life / r.maxLife) * 0.75, 0, 1);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawPaddle(p, baseSprite, flashSprite) {
+    const scaleY = p.h / PADDLE_H;
+    const padY = PADDLE_PAD * scaleY;
     const dx = p.x - PADDLE_PAD;
-    const dy = p.y - PADDLE_PAD;
-    ctx.drawImage(baseSprite, dx, dy, PADDLE_SPRITE_W, PADDLE_SPRITE_H);
+    const dy = p.y - padY;
+    const drawH = p.h + padY * 2;
+    ctx.drawImage(baseSprite, dx, dy, PADDLE_SPRITE_W, drawH);
 
     const chargeAlpha = Math.max(p.smashFlash, (p.lunge / MAX_LUNGE_X) * 0.55);
     if (chargeAlpha > 0.04) {
       ctx.globalAlpha = clamp(chargeAlpha, 0, 0.9);
-      ctx.drawImage(activeSprites.paddleSmash, dx, dy, PADDLE_SPRITE_W, PADDLE_SPRITE_H);
+      ctx.drawImage(activeSprites.paddleSmash, dx, dy, PADDLE_SPRITE_W, drawH);
       ctx.globalAlpha = 1;
     }
 
     if (p.flash > 0.01) {
       ctx.globalAlpha = p.flash;
-      ctx.drawImage(flashSprite, dx, dy, PADDLE_SPRITE_W, PADDLE_SPRITE_H);
+      ctx.drawImage(flashSprite, dx, dy, PADDLE_SPRITE_W, drawH);
       ctx.globalAlpha = 1;
     }
+  }
+
+  function getNormalTrailSprite(slotIndex) {
+    if (equippedTrail === 'gold') return CUSTOM_TRAIL_SPRITES.gold;
+    if (equippedTrail === 'pixel') return CUSTOM_TRAIL_SPRITES.pixel;
+    if (equippedTrail === 'prism') return CUSTOM_TRAIL_SPRITES.prism[slotIndex % 4];
+    return activeSprites.trailDot;
   }
 
   function drawBall() {
@@ -3077,25 +3835,18 @@
           : stateCode === 1
             ? TRAIL_ALPHAS[slot] * 1.35
             : TRAIL_ALPHAS[slot];
-        ctx.drawImage(
-          stateCode > 0 ? activeSprites.trailDotSmash : activeSprites.trailDot,
-          trailX[idx] - size * 0.5,
-          trailY[idx] - size * 0.5,
-          size,
-          size
-        );
+        const sprite = stateCode > 0 ? activeSprites.trailDotSmash : getNormalTrailSprite(idx);
+        ctx.drawImage(sprite, trailX[idx] - size * 0.5, trailY[idx] - size * 0.5, size, size);
       }
       ctx.globalAlpha = 1;
     }
 
     if (ball.isFurious) {
-      // Resplandor rojo/naranja con círculos concéntricos semitransparentes (cero shadowBlur)
       const bx = ball.x;
       const by = ball.y;
       ctx.fillStyle = '#ef4444';
       ctx.globalAlpha = 0.16;
       ctx.beginPath(); ctx.arc(bx, by, 34, 0, Math.PI * 2); ctx.fill();
-
       ctx.globalAlpha = 0.30;
       ctx.beginPath(); ctx.arc(bx, by, 24, 0, Math.PI * 2); ctx.fill();
 
@@ -3107,7 +3858,6 @@
       ctx.globalAlpha = 0.88;
       ctx.beginPath(); ctx.arc(bx, by, 11.5, 0, Math.PI * 2); ctx.fill();
 
-      // Núcleo blanco incandescente
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(bx, by, BALL_R + 1.5, 0, Math.PI * 2); ctx.fill();
@@ -3136,10 +3886,7 @@
     let lastColor = -1;
     for (let i = 0; i < particleCount; i++) {
       const cIdx = pColor[i];
-      if (cIdx !== lastColor) {
-        ctx.fillStyle = palette[cIdx] || palette[0];
-        lastColor = cIdx;
-      }
+      if (cIdx !== lastColor) { ctx.fillStyle = palette[cIdx] || palette[0]; lastColor = cIdx; }
       const alpha = pLife[i] * pInvMax[i];
       ctx.globalAlpha = alpha > 1 ? 1 : alpha < 0 ? 0 : alpha;
       const s = pSize[i];
@@ -3150,9 +3897,7 @@
 
   function drawCallouts() {
     let anyActive = false;
-    for (let i = 0; i < MAX_CALLOUTS; i++) {
-      if (callouts[i].active) { anyActive = true; break; }
-    }
+    for (let i = 0; i < MAX_CALLOUTS; i++) { if (callouts[i].active) { anyActive = true; break; } }
     if (!anyActive) return;
 
     ctx.font = activeSkin.pixelated
@@ -3166,8 +3911,7 @@
     for (let i = 0; i < MAX_CALLOUTS; i++) {
       const c = callouts[i];
       if (!c.active) continue;
-      const alpha = clamp((c.life / c.maxLife) * 1.4, 0, 1);
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = clamp((c.life / c.maxLife) * 1.4, 0, 1);
       ctx.strokeStyle = activeSkin.calloutStroke;
       ctx.strokeText(c.text, c.x, c.y);
       ctx.fillStyle = c.color;
@@ -3187,13 +3931,7 @@
     const drawSize = COUNTDOWN_SPRITE_SIZE * scale;
 
     ctx.globalAlpha = clamp(frac * 1.4, 0, 1);
-    ctx.drawImage(
-      digitSprite,
-      W / 2 - drawSize * 0.5,
-      H / 2 - drawSize * 0.5,
-      drawSize,
-      drawSize
-    );
+    ctx.drawImage(digitSprite, W / 2 - drawSize * 0.5, H / 2 - drawSize * 0.5, drawSize, drawSize);
     ctx.globalAlpha = 1;
 
     ctx.font = activeSkin.pixelated
@@ -3202,12 +3940,9 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = activeSkin.serveText;
-    let serveMsg;
-    if (game.mode === MODES.TWO_P) {
-      serveMsg = game.serveDir < 0 ? 'SAQUE HACIA J1' : 'SAQUE HACIA J2';
-    } else {
-      serveMsg = game.serveDir < 0 ? 'SAQUE HACIA TI' : 'SAQUE HACIA LA IA';
-    }
+    const serveMsg = game.mode === MODES.TWO_P
+      ? (game.serveDir < 0 ? 'SAQUE HACIA J1' : 'SAQUE HACIA J2')
+      : (game.serveDir < 0 ? 'SAQUE HACIA TI' : 'SAQUE HACIA LA IA');
     ctx.fillText(serveMsg, W / 2, H / 2 + 110);
   }
 
@@ -3219,6 +3954,10 @@
     }
 
     ctx.drawImage(activeSprites.bg, -BG_PAD, -BG_PAD, W + BG_PAD * 2, H + BG_PAD * 2);
+    drawCourtCombo();
+    drawShields();
+    drawOrb();
+    drawRings();
     drawPaddle(player, activeSprites.player, activeSprites.playerFlash);
     drawPaddle(ai, activeSprites.ai, activeSprites.aiFlash);
     drawParticles();
@@ -3246,9 +3985,7 @@
 
     const dt = Math.min(Math.max((now - lastUpdateTime) / 1000, 0), 1 / 20);
     lastUpdateTime = now;
-    lastRenderTime = elapsed > FRAME_INTERVAL * 2
-      ? now
-      : now - Math.max(0, elapsed - FRAME_INTERVAL);
+    lastRenderTime = elapsed > FRAME_INTERVAL * 2 ? now : now - Math.max(0, elapsed - FRAME_INTERVAL);
 
     update(dt, now);
     if (loopActive) {
@@ -3258,6 +3995,33 @@
   }
 
   // ==========================================================
+  //  Botón Atrás Android (navegación Play Store)
+  // ==========================================================
+  function handleSystemBack() {
+    if (game.state === 'playing' || game.state === 'countdown') {
+      togglePause();
+      return true;
+    }
+    if (game.state === 'paused') {
+      togglePause();
+      return true;
+    }
+    if (game.state !== 'menu') {
+      if (game.state === 'onboarding') localStorage.setItem(STORAGE_KEYS.onboarded, '1');
+      goToMenu();
+      return true;
+    }
+    const now = performance.now();
+    if (now - lastBackPressMs < 2200) {
+      return false; // Permitir salir limpiamente de la app
+    }
+    lastBackPressMs = now;
+    enqueueToast('SALIR', 'Tocá Atrás otra vez para cerrar', '←', 2000);
+    return true;
+  }
+  window.__pongHandleBack = handleSystemBack;
+
+  // ==========================================================
   //  Entrada multitáctil (2J), táctil (1J), ratón y teclado
   // ==========================================================
   window.addEventListener('keydown', (e) => {
@@ -3265,25 +4029,15 @@
 
     if (e.code === 'KeyW') { controls[0].up = true; e.preventDefault(); }
     else if (e.code === 'KeyS') { controls[0].down = true; e.preventDefault(); }
-    else if (e.code === 'KeyD') {
-      e.preventDefault();
-      if (!e.repeat) triggerForwardLunge(player);
-    } else if (e.code === 'ArrowUp') {
-      (isTwoP ? controls[1] : controls[0]).up = true;
-      e.preventDefault();
-    } else if (e.code === 'ArrowDown') {
-      (isTwoP ? controls[1] : controls[0]).down = true;
-      e.preventDefault();
-    } else if (e.code === 'ArrowRight' && !isTwoP) {
-      e.preventDefault();
-      if (!e.repeat) triggerForwardLunge(player);
-    } else if (e.code === 'ArrowLeft' && isTwoP) {
-      e.preventDefault();
-      if (!e.repeat) triggerForwardLunge(ai);
-    } else if (e.code === 'Space' || e.code === 'KeyP' || e.code === 'Escape') {
+    else if (e.code === 'KeyD') { e.preventDefault(); if (!e.repeat) triggerForwardLunge(player); }
+    else if (e.code === 'ArrowUp') { (isTwoP ? controls[1] : controls[0]).up = true; e.preventDefault(); }
+    else if (e.code === 'ArrowDown') { (isTwoP ? controls[1] : controls[0]).down = true; e.preventDefault(); }
+    else if (e.code === 'ArrowRight' && !isTwoP) { e.preventDefault(); if (!e.repeat) triggerForwardLunge(player); }
+    else if (e.code === 'ArrowLeft' && isTwoP) { e.preventDefault(); if (!e.repeat) triggerForwardLunge(ai); }
+    else if (e.code === 'Space' || e.code === 'KeyP' || e.code === 'Escape') {
       e.preventDefault();
       if (!e.repeat) {
-        if (game.state === 'quickplay' || game.state === 'skins' || game.state === 'trophies' || game.state === 'intermission') {
+        if (game.state !== 'playing' && game.state !== 'countdown' && game.state !== 'paused' && game.state !== 'menu') {
           goToMenu();
         } else {
           togglePause();
@@ -3291,16 +4045,13 @@
       }
     } else if (e.code === 'KeyR' && !e.repeat) {
       if (game.state === 'paused' || game.state === 'gameover') {
-        e.preventDefault();
-        Sound.click();
-        startMatch();
+        e.preventDefault(); Sound.click(); startMatch();
       }
-    } else if (e.code === 'KeyM' && !e.repeat) {
-      toggleSfxMute();
-    } else if (e.code === 'KeyN' && !e.repeat) {
-      toggleMusicMute();
-    } else if (e.code === 'Enter' && !e.repeat) {
-      if (game.state === 'menu') { e.preventDefault(); openTournamentIntermission(false, null); }
+    } else if (e.code === 'KeyM' && !e.repeat) { toggleSfxMute(); }
+    else if (e.code === 'KeyN' && !e.repeat) { toggleMusicMute(); }
+    else if (e.code === 'Enter' && !e.repeat) {
+      if (game.state === 'onboarding') { e.preventDefault(); localStorage.setItem(STORAGE_KEYS.onboarded, '1'); goToMenu(); }
+      else if (game.state === 'menu') { e.preventDefault(); openTournamentIntermission(false, null); }
       else if (game.state === 'intermission') { e.preventDefault(); startMatch(MODES.TOURNAMENT); }
       else if (game.state === 'quickplay') { e.preventDefault(); startMatch(MODES.VS_AI); }
       else if (game.state === 'gameover') {
@@ -3346,14 +4097,10 @@
     ctrl.touchId = touchId;
     ctrl.pointerY = pt.y;
     ctrl.pointerActive = true;
-    ctrl.lastX = pt.x;
-    ctrl.lastY = pt.y;
-    ctrl.anchorX = pt.x;
+    ctrl.lastX = pt.x; ctrl.lastY = pt.y; ctrl.anchorX = pt.x;
     ctrl.lastTime = performance.now();
-    ctrl.swipeDistY = 0;
-    ctrl.swipeSignY = 0;
-    ctrl.smoothVy = 0;
-    ctrl.smoothVxForward = 0;
+    ctrl.swipeDistY = 0; ctrl.swipeSignY = 0;
+    ctrl.smoothVy = 0; ctrl.smoothVxForward = 0;
   }
 
   function updatePointerGesture(side, clientX, clientY) {
@@ -3379,19 +4126,14 @@
     const vxForward = dxForward / dtSec;
     ctrl.smoothVxForward = ctrl.smoothVxForward * 0.42 + vxForward * 0.58;
 
-    if ((pt.x - ctrl.anchorX) * dir < 0) {
-      ctrl.anchorX = pt.x;
-    }
+    if ((pt.x - ctrl.anchorX) * dir < 0) ctrl.anchorX = pt.x;
     const forwardDisp = (pt.x - ctrl.anchorX) * dir;
 
     if (forwardDisp > 4) {
       paddle.lungeTarget = Math.max(paddle.lungeTarget, clamp(forwardDisp * 0.55, 0, MAX_LUNGE_X));
     }
 
-    if (
-      ctrl.smoothVxForward >= SMASH_FORWARD_SPEED ||
-      (forwardDisp >= SMASH_FORWARD_DISP && dxForward > 0.5)
-    ) {
+    if (ctrl.smoothVxForward >= SMASH_FORWARD_SPEED || (forwardDisp >= SMASH_FORWARD_DISP && dxForward > 0.5)) {
       paddle.smashForwardTimer = SMASH_FORWARD_WINDOW;
       paddle.lungeTarget = Math.max(paddle.lungeTarget, MAX_LUNGE_X * 0.88);
     }
@@ -3400,12 +4142,8 @@
     ctrl.smoothVy = ctrl.smoothVy * 0.4 + vyInst * 0.6;
     const signY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
     if (signY !== 0) {
-      if (signY === ctrl.swipeSignY) {
-        ctrl.swipeDistY += Math.abs(dy);
-      } else if (Math.abs(dy) > 2) {
-        ctrl.swipeSignY = signY;
-        ctrl.swipeDistY = Math.abs(dy);
-      }
+      if (signY === ctrl.swipeSignY) ctrl.swipeDistY += Math.abs(dy);
+      else if (Math.abs(dy) > 2) { ctrl.swipeSignY = signY; ctrl.swipeDistY = Math.abs(dy); }
     }
 
     if (Math.abs(ctrl.smoothVy) >= SMASH_SWIPE_SPEED && ctrl.swipeDistY >= SMASH_SWIPE_DIST) {
@@ -3413,9 +4151,7 @@
       paddle.smashSwipeDir = ctrl.smoothVy > 0 ? 1 : -1;
     }
 
-    ctrl.lastX = pt.x;
-    ctrl.lastY = pt.y;
-    ctrl.lastTime = now;
+    ctrl.lastX = pt.x; ctrl.lastY = pt.y; ctrl.lastTime = now;
   }
 
   function handleTouchStart(e) {
@@ -3429,9 +4165,7 @@
     if (game.mode === MODES.TWO_P) {
       const splitX = getSplitClientX();
       for (let s = 0; s < 2; s++) {
-        if (controls[s].touchId !== null && !hasTouchInList(e.touches, controls[s].touchId)) {
-          controls[s].touchId = null;
-        }
+        if (controls[s].touchId !== null && !hasTouchInList(e.touches, controls[s].touchId)) controls[s].touchId = null;
       }
       for (let i = 0; i < e.changedTouches.length; i++) {
         const touch = e.changedTouches[i];
@@ -3442,9 +4176,7 @@
         }
       }
     } else {
-      if (controls[0].touchId !== null && !hasTouchInList(e.touches, controls[0].touchId)) {
-        controls[0].touchId = null;
-      }
+      if (controls[0].touchId !== null && !hasTouchInList(e.touches, controls[0].touchId)) controls[0].touchId = null;
       if (controls[0].touchId === null) {
         const touch = e.changedTouches[0];
         beginPointerGesture(0, touch.clientX, touch.clientY, touch.identifier);
@@ -3452,9 +4184,7 @@
       }
     }
 
-    if (handled || controls[0].touchId !== null || controls[1].touchId !== null) {
-      e.preventDefault();
-    }
+    if (handled || controls[0].touchId !== null || controls[1].touchId !== null) e.preventDefault();
   }
 
   function handleTouchMove(e) {
@@ -3466,42 +4196,28 @@
     if (game.mode === MODES.TWO_P) {
       for (let i = 0; i < e.changedTouches.length; i++) {
         const touch = e.changedTouches[i];
-        if (touch.identifier === controls[0].touchId) {
-          updatePointerGesture(0, touch.clientX, touch.clientY);
-          handled = true;
-        } else if (touch.identifier === controls[1].touchId) {
-          updatePointerGesture(1, touch.clientX, touch.clientY);
-          handled = true;
-        }
+        if (touch.identifier === controls[0].touchId) { updatePointerGesture(0, touch.clientX, touch.clientY); handled = true; }
+        else if (touch.identifier === controls[1].touchId) { updatePointerGesture(1, touch.clientX, touch.clientY); handled = true; }
       }
     } else if (controls[0].touchId !== null) {
       for (let i = 0; i < e.changedTouches.length; i++) {
         const touch = e.changedTouches[i];
-        if (touch.identifier === controls[0].touchId) {
-          updatePointerGesture(0, touch.clientX, touch.clientY);
-          handled = true;
-          break;
-        }
+        if (touch.identifier === controls[0].touchId) { updatePointerGesture(0, touch.clientX, touch.clientY); handled = true; break; }
       }
     }
 
-    if (handled || controls[0].touchId !== null || controls[1].touchId !== null) {
-      e.preventDefault();
-    }
+    if (handled || controls[0].touchId !== null || controls[1].touchId !== null) e.preventDefault();
   }
 
   function handleTouchEnd(e) {
     lastTouchTimestamp = performance.now();
     if (!e.changedTouches.length) return;
-
     const splitX = game.mode === MODES.TWO_P ? getSplitClientX() : 0;
 
     for (let i = 0; i < e.changedTouches.length; i++) {
       const endedId = e.changedTouches[i].identifier;
-
       for (let side = 0; side < (game.mode === MODES.TWO_P ? 2 : 1); side++) {
         if (controls[side].touchId !== endedId) continue;
-
         controls[side].touchId = null;
         controls[side].smoothVy = 0;
         controls[side].smoothVxForward = 0;
@@ -3527,8 +4243,7 @@
     if (performance.now() - lastTouchTimestamp < 600) return;
     if (game.state !== 'playing' && game.state !== 'countdown') return;
     if (game.mode === MODES.TWO_P) {
-      const side = e.clientX < getSplitClientX() ? 0 : 1;
-      updatePointerGesture(side, e.clientX, e.clientY);
+      updatePointerGesture(e.clientX < getSplitClientX() ? 0 : 1, e.clientX, e.clientY);
     } else {
       updatePointerGesture(0, e.clientX, e.clientY);
     }
@@ -3539,21 +4254,16 @@
   window.addEventListener('touchend', handleTouchEnd, { passive: true });
   window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
 
-  // Ahorro de energía y pausa limpia de música al pasar a segundo plano
   function handleAppSuspend() {
     controls[0].up = controls[0].down = false;
     controls[1].up = controls[1].down = false;
     clearActiveTouches();
     Music.stop();
-    if (game.state === 'playing' || game.state === 'countdown') {
-      togglePause();
-    } else {
-      stopLoop();
-    }
+    if (game.state === 'playing' || game.state === 'countdown') togglePause();
+    else stopLoop();
   }
 
   window.addEventListener('blur', handleAppSuspend);
-
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       handleAppSuspend();
@@ -3561,83 +4271,150 @@
     } else {
       refreshCanvasRect();
       AudioBus.resume();
-      if (shouldRunLoop()) {
-        startLoop();
-      } else {
-        Music.syncPlayback();
-        render();
-      }
+      if (shouldRunLoop()) startLoop();
+      else { Music.syncPlayback(); render(); }
     }
   });
 
   // ==========================================================
-  //  Eventos de botones (Menú, Torneo, Skins, Audio, Pausa)
+  //  Eventos de botones
   // ==========================================================
   document.getElementById('tournament-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    openTournamentIntermission(false, null);
+    unlockAudio(); Sound.click(); openTournamentIntermission(false, null);
   });
-
   document.getElementById('quickplay-open-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    openQuickPlayMenu();
+    unlockAudio(); Sound.click(); openQuickPlayMenu();
   });
-
   document.getElementById('two-player-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    startMatch(MODES.TWO_P);
+    unlockAudio(); Sound.click(); startMatch(MODES.TWO_P);
   });
-
   document.getElementById('survival-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    startMatch(MODES.SURVIVAL);
+    unlockAudio(); Sound.click(); startMatch(MODES.SURVIVAL);
   });
-
+  document.getElementById('missions-open-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); openMissionsMenu();
+  });
   document.getElementById('skins-open-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    openSkinsMenu();
+    unlockAudio(); Sound.click(); openSkinsMenu();
   });
-
   document.getElementById('trophies-open-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    openTrophiesMenu();
+    unlockAudio(); Sound.click(); openTrophiesMenu();
+  });
+  document.getElementById('settings-open-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); openSettingsMenu();
   });
 
-  document.getElementById('trophies-back-btn').addEventListener('click', () => {
+  document.getElementById('onboarding-close-btn').addEventListener('click', () => {
     unlockAudio();
     Sound.click();
+    localStorage.setItem(STORAGE_KEYS.onboarded, '1');
     goToMenu();
   });
 
   el.diffBtns.forEach((b) => b.addEventListener('click', () => {
-    unlockAudio();
-    setDifficulty(b.dataset.diff);
-    Sound.click();
+    unlockAudio(); setDifficulty(b.dataset.diff); Sound.click();
   }));
 
+  if (el.quickplayPowerupsToggle) {
+    el.quickplayPowerupsToggle.addEventListener('click', () => {
+      unlockAudio();
+      settings.powerUps = !settings.powerUps;
+      saveSettings();
+      updateMenuUI();
+      Sound.click();
+    });
+  }
+
   document.getElementById('quickplay-start-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    startMatch(MODES.VS_AI);
+    unlockAudio(); Sound.click(); startMatch(MODES.VS_AI);
+  });
+  document.getElementById('quickplay-back-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); goToMenu();
   });
 
-  document.getElementById('quickplay-back-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    goToMenu();
+  document.getElementById('missions-back-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); goToMenu();
   });
+  if (el.missionsClaimBonusBtn) {
+    el.missionsClaimBonusBtn.addEventListener('click', () => {
+      unlockAudio(); claimDailyBonus();
+    });
+  }
+
+  if (el.tabArenas) el.tabArenas.addEventListener('click', () => { unlockAudio(); Sound.click(); setShopTab('arenas'); });
+  if (el.tabTrails) el.tabTrails.addEventListener('click', () => { unlockAudio(); Sound.click(); setShopTab('trails'); });
 
   document.getElementById('skins-back-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    goToMenu();
+    unlockAudio(); Sound.click(); goToMenu();
   });
+  document.getElementById('trophies-back-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); goToMenu();
+  });
+  document.getElementById('settings-back-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); goToMenu();
+  });
+
+  if (el.setMusicBtn) el.setMusicBtn.addEventListener('click', () => { toggleMusicMute(); renderSettingsPanel(); });
+  if (el.setSfxBtn) el.setSfxBtn.addEventListener('click', () => { toggleSfxMute(); renderSettingsPanel(); });
+  if (el.setHapticsBtn) {
+    el.setHapticsBtn.addEventListener('click', () => {
+      unlockAudio();
+      settings.haptics = !settings.haptics;
+      saveSettings();
+      renderSettingsPanel();
+      if (settings.haptics) triggerHaptic(25);
+      Sound.click();
+    });
+  }
+  if (el.setPowerupsBtn) {
+    el.setPowerupsBtn.addEventListener('click', () => {
+      unlockAudio();
+      settings.powerUps = !settings.powerUps;
+      saveSettings();
+      renderSettingsPanel();
+      Sound.click();
+    });
+  }
+
+  document.getElementById('open-tutorial-btn').addEventListener('click', () => {
+    unlockAudio(); Sound.click(); openOnboarding();
+  });
+
+  if (el.resetProgressBtn) {
+    el.resetProgressBtn.addEventListener('click', () => {
+      unlockAudio();
+      if (!resetConfirmArmed) {
+        resetConfirmArmed = true;
+        el.resetProgressBtn.textContent = '¿SEGURO? TOCÁ DE NUEVO';
+        Sound.wall();
+        return;
+      }
+      resetConfirmArmed = false;
+      Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem(STORAGE_KEYS.onboarded, '1');
+      unlockedSkins.clear(); unlockedSkins.add('neon');
+      unlockedTrails.clear(); unlockedTrails.add('classic');
+      unlockedTrophies.clear();
+      equippedSkin = 'neon';
+      equippedTrail = 'classic';
+      tournamentUseEquippedSkin = false;
+      tournament.currentRound = 0;
+      tournament.completedRounds = [false, false, false, false];
+      tournament.tournamentsWon = 0;
+      records.tournamentsWon = 0;
+      records.currentWinStreak = 0;
+      records.bestWinStreak = 0;
+      records.maxRally = 0;
+      records.totalSuperShots = 0;
+      profile.coins = 0; profile.xp = 0; profile.level = 1;
+      profile.dailyStreak = 0; profile.lastCompletedDay = '';
+      game.survivalBest = 0;
+      daily = loadDailyState();
+      Sound.click();
+      enqueueToast('PROGRESO REINICIADO', 'Todo volvió a cero', '↺', 2400);
+      goToMenu();
+    });
+  }
 
   el.tournamentSkinToggle.addEventListener('click', () => {
     unlockAudio();
@@ -3647,59 +4424,28 @@
     Sound.click();
   });
 
-  el.tournamentPlayBtn.addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    startMatch(MODES.TOURNAMENT);
-  });
+  el.tournamentPlayBtn.addEventListener('click', () => { unlockAudio(); Sound.click(); startMatch(MODES.TOURNAMENT); });
+  el.tournamentResetBtn.addEventListener('click', () => { unlockAudio(); Sound.click(); startNewTournament(); });
+  document.getElementById('tournament-menu-btn').addEventListener('click', () => { unlockAudio(); Sound.click(); goToMenu(); });
 
-  el.tournamentResetBtn.addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    startNewTournament();
-  });
-
-  document.getElementById('tournament-menu-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    goToMenu();
-  });
-
-  document.getElementById('pause-restart-btn').addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    startMatch();
-  });
-
+  document.getElementById('pause-restart-btn').addEventListener('click', () => { unlockAudio(); Sound.click(); startMatch(); });
   document.getElementById('resume-btn').addEventListener('click', togglePause);
   document.getElementById('quit-btn').addEventListener('click', goToMenu);
   document.getElementById('menu-btn').addEventListener('click', goToMenu);
 
   el.restartBtn.addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    if (game.mode === MODES.TOURNAMENT && game.tournamentChampionRun) {
-      startNewTournament();
-    } else {
-      startMatch();
-    }
+    unlockAudio(); Sound.click();
+    if (game.mode === MODES.TOURNAMENT && game.tournamentChampionRun) startNewTournament();
+    else startMatch();
   });
 
   el.gameoverExtraBtn.addEventListener('click', () => {
-    unlockAudio();
-    Sound.click();
-    if (game.mode === MODES.TOURNAMENT && game.tournamentChampionRun) {
-      openSkinsMenu();
-    } else if (game.mode === MODES.TOURNAMENT) {
-      startNewTournament();
-    }
+    unlockAudio(); Sound.click();
+    if (game.mode === MODES.TOURNAMENT && game.tournamentChampionRun) openSkinsMenu();
+    else if (game.mode === MODES.TOURNAMENT) startNewTournament();
   });
 
-  el.pauseBtn.addEventListener('click', (e) => {
-    unlockAudio();
-    togglePause();
-    e.currentTarget.blur();
-  });
+  el.pauseBtn.addEventListener('click', (e) => { unlockAudio(); togglePause(); e.currentTarget.blur(); });
 
   function renderAudioButtons() {
     el.musicBtn.classList.toggle('muted', Music.muted);
@@ -3725,15 +4471,8 @@
     if (!Sound.muted) Sound.click();
   }
 
-  el.musicBtn.addEventListener('click', (e) => {
-    toggleMusicMute();
-    e.currentTarget.blur();
-  });
-
-  el.sfxBtn.addEventListener('click', (e) => {
-    toggleSfxMute();
-    e.currentTarget.blur();
-  });
+  el.musicBtn.addEventListener('click', (e) => { toggleMusicMute(); e.currentTarget.blur(); });
+  el.sfxBtn.addEventListener('click', (e) => { toggleSfxMute(); e.currentTarget.blur(); });
 
   document.querySelectorAll('button').forEach((b) =>
     b.addEventListener('mouseup', () => b.blur()));
@@ -3743,15 +4482,11 @@
     resizeCanvas();
     setTimeout(resizeCanvas, 150);
   });
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', resizeCanvas);
-  }
-  if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(resizeCanvas).observe(stageEl);
-  }
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', resizeCanvas);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resizeCanvas).observe(stageEl);
 
   // ==========================================================
-  //  Inicio (estático en menú hasta pulsar un modo)
+  //  Inicio (muestra onboarding una sola vez si es primera partida)
   // ==========================================================
   const savedDiff = localStorage.getItem(STORAGE_KEYS.difficulty);
   setDifficulty(DIFFICULTY[savedDiff] ? savedDiff : 'normal');
@@ -3763,28 +4498,42 @@
   resetPaddles();
   resetBall(false);
   resizeCanvas();
-  renderStatic();
+
+  if (localStorage.getItem(STORAGE_KEYS.onboarded) !== '1') {
+    openOnboarding();
+  } else {
+    renderStatic();
+  }
 
   window.__pong = {
     game,
     tournament,
     records,
+    profile,
+    daily,
+    settings,
     ball,
+    orb,
     player,
     ai,
     controls,
     DIFFICULTY,
     MODES,
     SKINS,
+    TRAILS,
     TOURNAMENT_ROUNDS,
     TROPHIES,
     MUSIC_TRACKS,
     Music,
     Sound,
     AudioBus,
+    handleSystemBack,
     getActiveSkin: () => activeSkinId,
     getUnlockedSkins: () => Array.from(unlockedSkins),
     getEquippedSkin: () => equippedSkin,
+    getUnlockedTrails: () => Array.from(unlockedTrails),
+    getEquippedTrail: () => equippedTrail,
     getUnlockedTrophies: () => Array.from(unlockedTrophies),
+    claimDailyBonus,
   };
 })();
