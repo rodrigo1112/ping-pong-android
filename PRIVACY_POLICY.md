@@ -11,7 +11,7 @@ Esta aplicación (**Neon Pong**) está diseñada para funcionar **100% sin conex
 - No accedemos a ubicación, cámara, micrófono ni contactos.
 
 ## 2. Almacenamiento local en tu dispositivo
-Todo tu progreso del juego (avance del Modo Torneo, canchas y estelas desbloqueadas, monedas, nivel XP, misiones diarias, récords, trofeos y preferencias de audio/vibración) se guarda exclusivamente en el almacenamiento local de tu dispositivo (`localStorage`). Podés borrar estos datos en cualquier momento desde **Ajustes → Borrar progreso** o desinstalando la aplicación.
+Todo tu progreso del juego (avance del Modo Torneo, canchas y estelas desbloqueadas, monedas, nivel XP, misiones diarias, récords, trofeos y preferencias de audio/vibración) se guarda exclusivamente en el almacenamiento local de tu dispositivo (`SharedPreferences`). Podés borrar estos datos en cualquier momento desde **Ajustes → Borrar progreso** o desinstalando la aplicación.
 
 ## 3. Permisos
 - **Vibración (`VIBRATE`):** utilizado únicamente para brindar respuesta háptica opcional al lanzar Súper Golpes o activar orbes. Se puede desactivar en cualquier momento desde **Ajustes**.

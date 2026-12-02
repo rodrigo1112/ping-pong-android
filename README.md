@@ -1,27 +1,21 @@
-# Neon Pong (Android — v2.1.0 Edición Play Store)
+# Neon Pong — Beta 3.0.0 (Edición 100% Nativa Kotlin para Android)
 
-Versión móvil arcade para Android empaquetada con **Capacitor**, HTML5 Canvas y Web Audio API, diseñada para partidas adictivas de 2 minutos, **100% offline y sin anuncios**.
+Versión **100% nativa en Kotlin** de Neon Pong (`com.arcade.pingpong`), sin WebView ni Capacitor, optimizada térmicamente para celulares Android (minSdk 24 · targetSdk 36).
+
+## Novedades Beta 3.0.0
+- **Motor 100% nativo en Kotlin (`SurfaceView` 60 FPS + `AudioTrack` PCM):** Cero WebView, cero Capacitor, cero `BlurMaskFilter`, cero asignaciones de memoria en el ciclo de dibujo y 10 pistas musicales procedurales originales.
+- **Control táctil refinado:** En modo **1 Jugador** responde en toda la mitad izquierda de la pantalla (incluyendo el margen lateral para no tapar la paleta y sin interferencia de la mano derecha); en **2 Jugadores** multitáctil real en ambas mitades.
+- **Logo adaptativo moderno:** Ícono vectorial adaptativo con soporte para círculo, cuadrado, squircle y tema monocromático **Material You** (Android 13–16), más PNGs exactos para Android 7.x.
+- **Sistema de Misiones Progresivas Escalables:** 6 misiones activas (de `BÁSICA` a `ÉLITE`, pool de 28 desafíos) con tandas infinitas que suben un +40% su exigencia al avanzar de nivel.
+- **Economía reequilibrada:** Progresión más desafiante para desbloquear las 10 arenas y 8 estelas de la tienda.
 
 ## Características principales
-- **Modo Torneo (4 rondas):** *Cuartos de Final*, *Semifinal*, *Final* y *Gran Campeón* a 5 puntos con IA progresiva, canchas alternadas y guardado automático.
-- **Partida Rápida, 2 Jugadores (multitáctil) y Supervivencia / Récord:** jugá solo contra la IA (Fácil/Normal/Difícil), contra un amigo en el mismo teléfono con multitáctil independiente o buscá tu racha máxima contra una IA que acelera cada 5 golpes.
-- **Smash, Barra de Poder y Pelota Furiosa:** 3 golpes Smash (empujar adelante, deslizar rápido o bordes) cargan la Barra al 100% y desatan la **Pelota Furiosa** a velocidad extrema con resplandor concéntrico sin `shadowBlur`, hit-stop, ondas de choque y vibración háptica.
-- **8 Orbes de Poder activables por modo + Guía `[!]`:** *Paleta Gigante*, *Escudo Trasero*, *Sobrecarga (+50%)*, *Rival Encogido*, *Hielo Rival*, *Bola Turbo*, *Curva Fantasma* y *Orbe Dorado*. Activá o desactivá los orbes de forma independiente en Torneo, Partida Rápida, 2 Jugadores y Supervivencia.
-- **Retención diaria (100% offline):** **4 Misiones Diarias** rotativas (de un pool de 16) con **Cofre Diario** escalable por racha, **Monedas Neón**, **10 Rangos XP (NV. 1–50+ con +50 ◈ por subida de nivel)** y **12 Trofeos desbloqueables**.
-- **10 Arenas originales y 8 Estelas desbloqueables (100% libres de copyright):** *Neón Clásico*, *Retro Portátil 89*, *Fuego vs. Hielo*, *Metrópolis Volt*, *Atardecer Synth*, *Pulso Esmeralda*, *Abismo Oceánico*, *Cráter Solar*, *Jardín Zen* y *Palacio Dorado*, cada una con **música procedural propia (Web Audio API)** y controles independientes de Música y SFX.
-- **Listo para Google Play:** soporte nativo del botón **Atrás** de Android, tutorial de bienvenida, panel de **Ajustes y Privacidad**, `PRIVACY_POLICY.md`, configuración de `.aab` firmado con R8 y guía completa en [PLAY_STORE_GUIDE.md](PLAY_STORE_GUIDE.md).
+- **4 Modos de Juego:** Modo Torneo (4 rondas escaladas), Partida Rápida (Fácil / Normal / Difícil + selector rápido de arena), 2 Jugadores local y Supervivencia (récord con aceleración de IA cada 5 golpes).
+- **Smash, Barra de Poder (+34%) y Pelota Furiosa:** Con 3 golpes Smash llenás la barra al 100% y el siguiente tiro desata la Pelota Furiosa con estela incandescente, *hit-stop*, *screen shake* y vibración háptica nativa (`Vibrator` / `VibrationEffect`).
+- **Contenido y Progresión (`SharedPreferences`):** 10 arenas originales libres de marcas registradas, 8 estelas, 8 Orbes de Poder activables por modo con Guía `[!]`, 28 misiones escalables (6 activas + Cofre), 10 rangos XP y 12 trofeos.
 
 ## Compilación local
-Requisitos: Node.js, JDK 21 y Android SDK (API 36).
-
 ```bash
-npm install
-npx cap sync android
-cd android
-# APK de prueba:
 JAVA_HOME=/home/hogar/Android/jdk-21 ANDROID_HOME=/home/hogar/Android/Sdk ./gradlew assembleDebug
-# App Bundle (.aab) para Play Store:
-JAVA_HOME=/home/hogar/Android/jdk-21 ANDROID_HOME=/home/hogar/Android/Sdk ./gradlew bundleRelease
 ```
-
-El APK generado quedará en `android/app/build/outputs/apk/debug/ping-pong-v2.1.0-debug.apk`.
+APK generado: `app/build/outputs/apk/debug/NeonPong-Beta-3.0.0-debug.apk`.

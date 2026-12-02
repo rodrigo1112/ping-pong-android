@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Base espacial nocturna profunda -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:type="linear">
+                <item android:color="#FF050A1B" android:offset="0.0" />
+                <item android:color="#FF0A1128" android:offset="0.52" />
+                <item android:color="#FF170A2B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Resplandor ambiental cian izquierdo -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="28"
+                android:centerY="48"
+                android:gradientRadius="56"
+                android:type="radial">
+                <item android:color="#4D00E5FF" android:offset="0.0" />
+                <item android:color="#1A06B6D4" android:offset="0.55" />
+                <item android:color="#00000000" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Resplandor ambiental magenta derecho -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="80"
+                android:centerY="60"
+                android:gradientRadius="56"
+                android:type="radial">
+                <item android:color="#4DFF2A9D" android:offset="0.0" />
+                <item android:color="#1AEC4899" android:offset="0.55" />
+                <item android:color="#00000000" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Grilla geométrica sutil de cancha -->
+    <path
+        android:pathData="M18,0V108M36,0V108M54,0V108M72,0V108M90,0V108M0,18H108M0,36H108M0,54H108M0,72H108M0,90H108"
+        android:strokeColor="#1267E8F9"
+        android:strokeWidth="0.7" />
+</vector>
