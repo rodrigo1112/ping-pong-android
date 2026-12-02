@@ -21,8 +21,8 @@ android {
         applicationId = "com.arcade.pingpong"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "Beta 3.0.0"
+        versionCode = 10
+        versionName = "Beta 4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -66,7 +66,7 @@ android {
 }
 
 base {
-    archivesName.set("NeonPong-Beta-3.0.0")
+    archivesName.set("NeonPong-Beta-4.0.0")
 }
 
 dependencies {

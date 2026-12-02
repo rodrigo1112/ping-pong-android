@@ -15,7 +15,6 @@ object GameConstants {
     const val BALL_R = 8f
 
     const val QUICK_WIN_SCORE = 7
-    const val TOURNAMENT_WIN_SCORE = 5
 
     const val BALL_START_SPEED = 430f
     const val BALL_MAX_SPEED = 1150f
@@ -59,7 +58,10 @@ object GameConstants {
     const val ORB_BIG_DURATION = 7.5f
     const val ORB_SHRINK_DURATION = 6.5f
     const val ORB_FREEZE_DURATION = 4.5f
-    const val DAILY_MISSION_COUNT = 6
+    const val ORB_GHOST_DURATION = 3.2f
+    const val ORB_ZIGZAG_DURATION = 3.5f
+    const val ORB_SIPHON_FREEZE_DURATION = 3.5f
+    const val DAILY_MISSION_COUNT = 12
 
     // Límites de rendimiento y pools fijos (cero GC en bucle)
     const val MAX_FPS = 60
@@ -94,13 +96,12 @@ object GameConstants {
 }
 
 enum class GameMode(val key: String) {
-    TOURNAMENT("tournament"),
     VS_AI("vs-ai"),
     TWO_P("2p"),
     SURVIVAL("survival");
 
     companion object {
-        fun fromKey(key: String?): GameMode = entries.find { it.key == key } ?: TOURNAMENT
+        fun fromKey(key: String?): GameMode = entries.find { it.key == key } ?: VS_AI
     }
 }
 
@@ -115,7 +116,6 @@ enum class GameState {
     SKINS,
     TROPHIES,
     SETTINGS,
-    INTERMISSION,
     COUNTDOWN,
     PLAYING,
     PAUSED,
@@ -150,17 +150,6 @@ enum class Difficulty(val key: String, val label: String, val ai: AiConfig) {
         fun fromKey(key: String?): Difficulty = entries.find { it.key == key } ?: NORMAL
     }
 }
-
-data class TournamentRound(
-    val index: Int,
-    val stageName: String,
-    val shortName: String,
-    val skinId: String,
-    val rivalName: String,
-    val aiStyle: String,
-    val unlockSkinId: String?,
-    val ai: AiConfig
-)
 
 data class SkinTheme(
     val id: String,
@@ -201,7 +190,8 @@ data class SkinTheme(
     val digitStrokeInner: Int,
     val serveText: Int,
     val calloutStroke: Int,
-    val particles: IntArray
+    val particles: IntArray,
+    val exclusive: Boolean = false
 )
 
 data class BallTrailDef(
@@ -263,14 +253,9 @@ data class DailyState(
     var wave: Int = 1
 )
 
-data class TournamentProgress(
-    var currentRound: Int = 0,
-    val completedRounds: BooleanArray = BooleanArray(4),
-    var tournamentsWon: Int = 0
-)
-
 data class PlayerRecords(
-    var tournamentsWon: Int = 0,
+    var totalWins: Int = 0,
+    var totalHardWins: Int = 0,
     var currentWinStreak: Int = 0,
     var bestWinStreak: Int = 0,
     var maxRally: Int = 0,
@@ -285,15 +270,16 @@ data class PlayerProfile(
     var level: Int = 1,
     var dailyStreak: Int = 0,
     var lastCompletedDay: String = "",
-    var missionTier: Int = 1
+    var missionTier: Int = 1,
+    var totalMissionsCompleted: Int = 0
 )
 
 data class AppSettings(
     var haptics: Boolean = true,
     var musicMuted: Boolean = false,
     var sfxMuted: Boolean = false,
+    var adminMode: Boolean = false,
     val powerUpsByMode: MutableMap<GameMode, Boolean> = mutableMapOf(
-        GameMode.TOURNAMENT to true,
         GameMode.VS_AI to true,
         GameMode.TWO_P to true,
         GameMode.SURVIVAL to false
@@ -320,14 +306,29 @@ data class MusicTrackDef(
 )
 
 object GameCatalog {
+    const val SURVIVAL_SKIN_ID = "survival_core"
+    const val SURVIVAL_RIVAL_NAME = "MACHINE"
+
+    // 24 nombres originales tipo cyborg para rivales aleatorios en modo 1 Jugador
+    val CYBORG_RIVALS: List<String> = listOf(
+        "KRON-07", "BYTE-89", "PYRO-X9", "OMEGA-V1",
+        "AXON-4", "VEX-09", "NYX-77", "KAI-300", "ZETA-8",
+        "PULSE-X", "CYRA-12", "ORION-6", "HELIX-9", "NOVA-55",
+        "DRONE-K", "VOLT-42", "AERO-11", "NEXUS-3", "TITAN-0",
+        "ECHO-88", "SOLAR-7", "CRYO-21", "SYNTH-19", "VORTEX-2"
+    )
+
     val LEGACY_SKIN_MAP: Map<String, String> = mapOf(
         "cyber2099" to "voltcity",
         "matrixgrid" to "codegrid"
     )
 
+    // 16 arenas coleccionables en Tienda (ordenadas de gratis a 5000 ◈). "survival_core" es exclusiva de Supervivencia y no se compra.
     val SKIN_ORDER: List<String> = listOf(
-        "neon", "retro89", "fireice", "voltcity",
-        "synthsunset", "codegrid", "abyss", "volcano", "sakura", "royal"
+        "neon", "retro89", "synthsunset", "glacier",
+        "fireice", "codegrid", "toxic", "abyss",
+        "voltcity", "nebula", "volcano", "arcade84",
+        "sakura", "bloodmoon", "royal", "quantum"
     )
 
     val SKINS: Map<String, SkinTheme> = linkedMapOf(
@@ -351,8 +352,8 @@ object GameCatalog {
             particles = intArrayOf(0xFF22D3EE.toInt(), 0xFFF472B6.toInt(), 0xFFA78BFA.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
         ),
         "retro89" to SkinTheme(
-            id = "retro89", name = "Retro Portátil 89", arenaTitle = "Retro Portátil 89", price = 0,
-            unlockHint = "Ganá la Ronda 2 (Semifinal) del Torneo",
+            id = "retro89", name = "Retro Portátil 89", arenaTitle = "Retro Portátil 89", price = 500,
+            unlockHint = "Comprá en Tienda por 500 ◈",
             styleDesc = "Paleta verde oliva monocromática estilo 8 bits", pixelated = true,
             bgColor = 0xFF8BAC0F.toInt(), panelColor = 0xF20F380F.toInt(), cardBgColor = 0x70306230.toInt(),
             accent1 = 0xFF9BBC0F.toInt(), accent1Bright = 0xFFC2DF3C.toInt(),
@@ -370,8 +371,8 @@ object GameCatalog {
             particles = intArrayOf(0xFF0F380F.toInt(), 0xFF306230.toInt(), 0xFF306230.toInt(), 0xFFEA580C.toInt(), 0xFFDC2626.toInt())
         ),
         "fireice" to SkinTheme(
-            id = "fireice", name = "Fuego vs. Hielo", arenaTitle = "Fuego vs. Hielo", price = 0,
-            unlockHint = "Ganá la Ronda 3 (Final) del Torneo",
+            id = "fireice", name = "Fuego vs. Hielo", arenaTitle = "Fuego vs. Hielo", price = 950,
+            unlockHint = "Comprá en Tienda por 950 ◈",
             styleDesc = "Mitad izquierda volcánica y mitad derecha glacial", pixelated = false,
             bgColor = 0xFF13090C.toInt(), panelColor = 0xEB100910.toInt(), cardBgColor = 0xC71C101C.toInt(),
             accent1 = 0xFFF97316.toInt(), accent1Bright = 0xFFFDBA74.toInt(),
@@ -389,8 +390,8 @@ object GameCatalog {
             particles = intArrayOf(0xFFFB923C.toInt(), 0xFF38BDF8.toInt(), 0xFFFDE047.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
         ),
         "voltcity" to SkinTheme(
-            id = "voltcity", name = "Metrópolis Volt", arenaTitle = "Metrópolis Volt", price = 0,
-            unlockHint = "Ganá el Torneo completo (Ronda 4)",
+            id = "voltcity", name = "Metrópolis Volt", arenaTitle = "Metrópolis Volt", price = 1600,
+            unlockHint = "Comprá en Tienda por 1600 ◈",
             styleDesc = "Violeta nocturno, amarillo eléctrico y grilla geométrica", pixelated = false,
             bgColor = 0xFF100720.toInt(), panelColor = 0xEB0E061E.toInt(), cardBgColor = 0xC71C0C36.toInt(),
             accent1 = 0xFFFACC15.toInt(), accent1Bright = 0xFFFEF08A.toInt(),
@@ -520,124 +521,357 @@ object GameCatalog {
             digitStrokeMid = 0x61FEF08A.toInt(), digitStrokeInner = 0xFFFFFBEB.toInt(),
             serveText = 0xD9FFFBEB.toInt(), calloutStroke = 0xF00D0B08.toInt(),
             particles = intArrayOf(0xFFF59E0B.toInt(), 0xFFFEF08A.toInt(), 0xFFFBBF24.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        "glacier" to SkinTheme(
+            id = "glacier", name = "Glaciar Ártico", arenaTitle = "Glaciar Ártico", price = 850,
+            unlockHint = "Comprá en Tienda por 850 ◈",
+            styleDesc = "Hielo polar cristalino con hexágonos escarchados y destellos blancos", pixelated = false,
+            bgColor = 0xFF061524.toInt(), panelColor = 0xED051322.toInt(), cardBgColor = 0xC20B2640.toInt(),
+            accent1 = 0xFF7DD3FC.toInt(), accent1Bright = 0xFFE0F2FE.toInt(),
+            accent2 = 0xFFA5B4FC.toInt(), accent2Bright = 0xFFE0E7FF.toInt(),
+            accent3 = 0xFF38BDF8.toInt(), textColor = 0xFFF0F9FF.toInt(),
+            textDark = 0xFF061524.toInt(), mutedColor = 0xFF93C5FD.toInt(),
+            stageBorder = 0xB37DD3FC.toInt(),
+            previewStart = 0xFF082038.toInt(), previewMid = 0xFF0C4A6E.toInt(), previewEnd = 0xFF082038.toInt(),
+            playerColor = 0xFF7DD3FC.toInt(), aiColor = 0xFFA5B4FC.toInt(), ballColor = 0xFFFFFFFF.toInt(),
+            ballGlowInner = 0xFFE0F2FE.toInt(), ballGlowMid = 0x9E7DD3FC.toInt(), ballGlowOuter = 0x4038BDF8.toInt(),
+            trailInner = 0xF5F0F9FF.toInt(), trailMid = 0x807DD3FC.toInt(),
+            digitFill = 0xFFBAE6FD.toInt(), digitStrokeOuter = 0x3838BDF8.toInt(),
+            digitStrokeMid = 0x61A5B4FC.toInt(), digitStrokeInner = 0xFFFFFFFF.toInt(),
+            serveText = 0xD9E0F2FE.toInt(), calloutStroke = 0xEB061524.toInt(),
+            particles = intArrayOf(0xFF7DD3FC.toInt(), 0xFFA5B4FC.toInt(), 0xFFE0F2FE.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        "toxic" to SkinTheme(
+            id = "toxic", name = "Laboratorio Tóxico", arenaTitle = "Laboratorio Tóxico", price = 1250,
+            unlockHint = "Comprá en Tienda por 1250 ◈",
+            styleDesc = "Cámara bio-ácida con panales lima radiactivo y energía ultravioleta", pixelated = false,
+            bgColor = 0xFF091008.toInt(), panelColor = 0xED080E07.toInt(), cardBgColor = 0xC7142211.toInt(),
+            accent1 = 0xFFA3E635.toInt(), accent1Bright = 0xFFD9F99D.toInt(),
+            accent2 = 0xFFC084FC.toInt(), accent2Bright = 0xFFE9D5FF.toInt(),
+            accent3 = 0xFF84CC16.toInt(), textColor = 0xFFF7FEE7.toInt(),
+            textDark = 0xFF091008.toInt(), mutedColor = 0xFFBEF264.toInt(),
+            stageBorder = 0xADA3E635.toInt(),
+            previewStart = 0xFF101F0C.toInt(), previewMid = 0xFF365314.toInt(), previewEnd = 0xFF2E1065.toInt(),
+            playerColor = 0xFFA3E635.toInt(), aiColor = 0xFFC084FC.toInt(), ballColor = 0xFFF7FEE7.toInt(),
+            ballGlowInner = 0xFFECFCCB.toInt(), ballGlowMid = 0x99A3E635.toInt(), ballGlowOuter = 0x45C084FC.toInt(),
+            trailInner = 0xF5ECFCCB.toInt(), trailMid = 0x85A3E635.toInt(),
+            digitFill = 0xFFBEF264.toInt(), digitStrokeOuter = 0x3884CC16.toInt(),
+            digitStrokeMid = 0x61C084FC.toInt(), digitStrokeInner = 0xFFF7FEE7.toInt(),
+            serveText = 0xD6ECFCCB.toInt(), calloutStroke = 0xEB091008.toInt(),
+            particles = intArrayOf(0xFFA3E635.toInt(), 0xFFC084FC.toInt(), 0xFF84CC16.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        "nebula" to SkinTheme(
+            id = "nebula", name = "Nebulosa Cósmica", arenaTitle = "Nebulosa Cósmica", price = 1750,
+            unlockHint = "Comprá en Tienda por 1750 ◈",
+            styleDesc = "Espacio profundo con constelaciones, órbitas estelares y aura violeta", pixelated = false,
+            bgColor = 0xFF09061A.toInt(), panelColor = 0xED080517.toInt(), cardBgColor = 0xC4191038.toInt(),
+            accent1 = 0xFFC084FC.toInt(), accent1Bright = 0xFFF3E8FF.toInt(),
+            accent2 = 0xFFF472B6.toInt(), accent2Bright = 0xFFFCE7F3.toInt(),
+            accent3 = 0xFF60A5FA.toInt(), textColor = 0xFFFAF5FF.toInt(),
+            textDark = 0xFF09061A.toInt(), mutedColor = 0xFFC4B5FD.toInt(),
+            stageBorder = 0xADC084FC.toInt(),
+            previewStart = 0xFF1E0B42.toInt(), previewMid = 0xFF581C87.toInt(), previewEnd = 0xFF831843.toInt(),
+            playerColor = 0xFFC084FC.toInt(), aiColor = 0xFFF472B6.toInt(), ballColor = 0xFFFAF5FF.toInt(),
+            ballGlowInner = 0xFFF3E8FF.toInt(), ballGlowMid = 0x99C084FC.toInt(), ballGlowOuter = 0x45EC4899.toInt(),
+            trailInner = 0xF5F3E8FF.toInt(), trailMid = 0x85C084FC.toInt(),
+            digitFill = 0xFFD8B4FE.toInt(), digitStrokeOuter = 0x3D9333EA.toInt(),
+            digitStrokeMid = 0x61F472B6.toInt(), digitStrokeInner = 0xFFFAF5FF.toInt(),
+            serveText = 0xD6F3E8FF.toInt(), calloutStroke = 0xEB09061A.toInt(),
+            particles = intArrayOf(0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF60A5FA.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        "arcade84" to SkinTheme(
+            id = "arcade84", name = "Circuito Arcade 84", arenaTitle = "Circuito Arcade 84", price = 2400,
+            unlockHint = "Comprá en Tienda por 2400 ◈",
+            styleDesc = "Cabina retro con líneas CRT, azul eléctrico, rojo arcade y oro pixel", pixelated = false,
+            bgColor = 0xFF060711.toInt(), panelColor = 0xF0050610.toInt(), cardBgColor = 0xC710142C.toInt(),
+            accent1 = 0xFF3B82F6.toInt(), accent1Bright = 0xFF93C5FD.toInt(),
+            accent2 = 0xFFEF4444.toInt(), accent2Bright = 0xFFFCA5A5.toInt(),
+            accent3 = 0xFFFACC15.toInt(), textColor = 0xFFF8FAFC.toInt(),
+            textDark = 0xFF060711.toInt(), mutedColor = 0xFF93C5FD.toInt(),
+            stageBorder = 0xB83B82F6.toInt(),
+            previewStart = 0xFF0A0F2C.toInt(), previewMid = 0xFF1D4ED8.toInt(), previewEnd = 0xFF991B1B.toInt(),
+            playerColor = 0xFF3B82F6.toInt(), aiColor = 0xFFEF4444.toInt(), ballColor = 0xFFFEF08A.toInt(),
+            ballGlowInner = 0xFFFEF9C3.toInt(), ballGlowMid = 0x9EFACC15.toInt(), ballGlowOuter = 0x403B82F6.toInt(),
+            trailInner = 0xF5FEF08A.toInt(), trailMid = 0x853B82F6.toInt(),
+            digitFill = 0xFFFACC15.toInt(), digitStrokeOuter = 0x403B82F6.toInt(),
+            digitStrokeMid = 0x66EF4444.toInt(), digitStrokeInner = 0xFFFFFBEB.toInt(),
+            serveText = 0xD9FEF08A.toInt(), calloutStroke = 0xF0060711.toInt(),
+            particles = intArrayOf(0xFF3B82F6.toInt(), 0xFFEF4444.toInt(), 0xFFFACC15.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        "bloodmoon" to SkinTheme(
+            id = "bloodmoon", name = "Eclipse Carmesí", arenaTitle = "Eclipse Carmesí", price = 3400,
+            unlockHint = "Comprá en Tienda por 3400 ◈",
+            styleDesc = "Luna oscura rodeada de corona escarlata y destellos carmesí", pixelated = false,
+            bgColor = 0xFF130408.toInt(), panelColor = 0xF0110408.toInt(), cardBgColor = 0xC7280A12.toInt(),
+            accent1 = 0xFFF43F5E.toInt(), accent1Bright = 0xFFFDA4AF.toInt(),
+            accent2 = 0xFFFB7185.toInt(), accent2Bright = 0xFFFFE4E6.toInt(),
+            accent3 = 0xFFDC2626.toInt(), textColor = 0xFFFFF1F2.toInt(),
+            textDark = 0xFF130408.toInt(), mutedColor = 0xFFFDA4AF.toInt(),
+            stageBorder = 0xB8F43F5E.toInt(),
+            previewStart = 0xFF1F050B.toInt(), previewMid = 0xFF881337.toInt(), previewEnd = 0xFF1F050B.toInt(),
+            playerColor = 0xFFF43F5E.toInt(), aiColor = 0xFFFDA4AF.toInt(), ballColor = 0xFFFFF1F2.toInt(),
+            ballGlowInner = 0xFFFFE4E6.toInt(), ballGlowMid = 0xA3F43F5E.toInt(), ballGlowOuter = 0x47DC2626.toInt(),
+            trailInner = 0xF5FFE4E6.toInt(), trailMid = 0x8CF43F5E.toInt(),
+            digitFill = 0xFFFDA4AF.toInt(), digitStrokeOuter = 0x45DC2626.toInt(),
+            digitStrokeMid = 0x6BF43F5E.toInt(), digitStrokeInner = 0xFFFFF1F2.toInt(),
+            serveText = 0xD9FFE4E6.toInt(), calloutStroke = 0xF0130408.toInt(),
+            particles = intArrayOf(0xFFF43F5E.toInt(), 0xFFFDA4AF.toInt(), 0xFFDC2626.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        "quantum" to SkinTheme(
+            id = "quantum", name = "Horizonte Cuántico", arenaTitle = "Horizonte Cuántico", price = 5000,
+            unlockHint = "Comprá en Tienda por 5000 ◈",
+            styleDesc = "Vacío holográfico con ondas prismáticas turquesa y núcleo cuántico", pixelated = false,
+            bgColor = 0xFF040714.toInt(), panelColor = 0xF0040712.toInt(), cardBgColor = 0xC70C1430.toInt(),
+            accent1 = 0xFF2DD4BF.toInt(), accent1Bright = 0xFF99F6E4.toInt(),
+            accent2 = 0xFF8B5CF6.toInt(), accent2Bright = 0xFFDDD6FE.toInt(),
+            accent3 = 0xFF38BDF8.toInt(), textColor = 0xFFF8FAFC.toInt(),
+            textDark = 0xFF040714.toInt(), mutedColor = 0xFF99F6E4.toInt(),
+            stageBorder = 0xBF2DD4BF.toInt(),
+            previewStart = 0xFF061626.toInt(), previewMid = 0xFF0F766E.toInt(), previewEnd = 0xFF3B0764.toInt(),
+            playerColor = 0xFF2DD4BF.toInt(), aiColor = 0xFFA78BFA.toInt(), ballColor = 0xFFFFFFFF.toInt(),
+            ballGlowInner = 0xFFCCFBF1.toInt(), ballGlowMid = 0xA32DD4BF.toInt(), ballGlowOuter = 0x4A8B5CF6.toInt(),
+            trailInner = 0xF5CCFBF1.toInt(), trailMid = 0x8C2DD4BF.toInt(),
+            digitFill = 0xFF5EEAD4.toInt(), digitStrokeOuter = 0x408B5CF6.toInt(),
+            digitStrokeMid = 0x6B2DD4BF.toInt(), digitStrokeInner = 0xFFFFFFFF.toInt(),
+            serveText = 0xD9CCFBF1.toInt(), calloutStroke = 0xF0040714.toInt(),
+            particles = intArrayOf(0xFF2DD4BF.toInt(), 0xFFA78BFA.toInt(), 0xFF38BDF8.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt())
+        ),
+        // Arena EXCLUSIVA del Modo Supervivencia (no comprable ni equipable fuera de Supervivencia)
+        SURVIVAL_SKIN_ID to SkinTheme(
+            id = SURVIVAL_SKIN_ID, name = "Núcleo Máquina", arenaTitle = "Núcleo Máquina", price = -1,
+            unlockHint = "Exclusiva del Modo Supervivencia",
+            styleDesc = "Reactor blindado de alta tensión reservado para el duelo contra MACHINE", pixelated = false,
+            bgColor = 0xFF0D0A0B.toInt(), panelColor = 0xF00D090A.toInt(), cardBgColor = 0xCC1E1214.toInt(),
+            accent1 = 0xFFF59E0B.toInt(), accent1Bright = 0xFFFDE68A.toInt(),
+            accent2 = 0xFFEF4444.toInt(), accent2Bright = 0xFFFCA5A5.toInt(),
+            accent3 = 0xFFFB923C.toInt(), textColor = 0xFFFFF7ED.toInt(),
+            textDark = 0xFF0D0A0B.toInt(), mutedColor = 0xFFFDBA74.toInt(),
+            stageBorder = 0xCCF59E0B.toInt(),
+            previewStart = 0xFF181112.toInt(), previewMid = 0xFF7F1D1D.toInt(), previewEnd = 0xFF78350F.toInt(),
+            playerColor = 0xFF38BDF8.toInt(), aiColor = 0xFFEF4444.toInt(), ballColor = 0xFFFFFBEB.toInt(),
+            ballGlowInner = 0xFFFEF3C7.toInt(), ballGlowMid = 0xA8F59E0B.toInt(), ballGlowOuter = 0x52EF4444.toInt(),
+            trailInner = 0xF5FEF3C7.toInt(), trailMid = 0x94F59E0B.toInt(),
+            digitFill = 0xFFF59E0B.toInt(), digitStrokeOuter = 0x4DEF4444.toInt(),
+            digitStrokeMid = 0x73F59E0B.toInt(), digitStrokeInner = 0xFFFFFBEB.toInt(),
+            serveText = 0xE0FDE68A.toInt(), calloutStroke = 0xF20D0A0B.toInt(),
+            particles = intArrayOf(0xFF38BDF8.toInt(), 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(), 0xFFFB923C.toInt(), 0xFFEF4444.toInt()),
+            exclusive = true
         )
     )
 
     fun normalizeSkinId(id: String?): String? {
         if (id == null) return null
         val mapped = LEGACY_SKIN_MAP[id] ?: id
-        return if (SKINS.containsKey(mapped)) mapped else null
+        val skin = SKINS[mapped] ?: return null
+        return if (skin.exclusive) null else mapped
     }
 
     fun getSkin(id: String): SkinTheme = SKINS[id] ?: SKINS.getValue("neon")
 
+    // 16 Estelas visuales de pelota (el doble de variedad, todas pre-cacheadas en Bitmap)
     val TRAIL_ORDER: List<String> = listOf(
-        "classic", "prism", "pixel", "frost", "venom", "gold", "plasma", "eclipse"
+        "classic", "prism", "ember", "pixel",
+        "sakura_trail", "frost", "cyber_ring", "venom",
+        "emerald_code", "gold", "ruby_flare", "plasma",
+        "void_nova", "eclipse", "rainbow_flux", "quantum_star"
     )
 
     val TRAILS: Map<String, BallTrailDef> = linkedMapOf(
         "classic" to BallTrailDef("classic", "Estela Clásica", 0, "Se adapta automáticamente a la cancha activa", 0xFF0B0F19.toInt(), 0xFF22D3EE.toInt(), 0xFFF472B6.toInt()),
         "prism" to BallTrailDef("prism", "Prisma Neón", 350, "Destellos multicolores vibrantes en cada rebote", 0xFF22D3EE.toInt(), 0xFFA78BFA.toInt(), 0xFFFACC15.toInt()),
+        "ember" to BallTrailDef("ember", "Brasa Volcánica", 450, "Chispas incandescentes de lava y ámbar ardiente", 0xFF450A0A.toInt(), 0xFFF97316.toInt(), 0xFFFEF08A.toInt()),
         "pixel" to BallTrailDef("pixel", "Cubos 8-Bit", 550, "Estela geométrica de píxeles sólidos arcade", 0xFF22D3EE.toInt(), 0xFF0B0F19.toInt(), 0xFF38BDF8.toInt()),
+        "sakura_trail" to BallTrailDef("sakura_trail", "Pétalos Cerezo", 700, "Rastro suave de pétalos luminosos rosa y marfil", 0xFF3B0764.toInt(), 0xFFF9A8D4.toInt(), 0xFFFFF1F2.toInt()),
         "frost" to BallTrailDef("frost", "Cristal Helado", 800, "Rastro glacial blanco y azul celeste", 0xFF0C4A6E.toInt(), 0xFF38BDF8.toInt(), 0xFFE0F2FE.toInt()),
+        "cyber_ring" to BallTrailDef("cyber_ring", "Aros Holográficos", 950, "Anillos concéntricos cian de energía pura", 0xFF082F49.toInt(), 0xFF06B6D4.toInt(), 0xFFA5F3FC.toInt()),
         "venom" to BallTrailDef("venom", "Ácido Neón", 1150, "Estela fosforescente verde eléctrico", 0xFF052E16.toInt(), 0xFF22C55E.toInt(), 0xFFBEF264.toInt()),
+        "emerald_code" to BallTrailDef("emerald_code", "Pulso Binario", 1300, "Bloques digitales huecos estilo terminal verde", 0xFF022C22.toInt(), 0xFF10B981.toInt(), 0xFF86EFAC.toInt()),
         "gold" to BallTrailDef("gold", "Polvo Dorado", 1600, "Rastro luminoso de oro para campeones", 0xFF422006.toInt(), 0xFFF59E0B.toInt(), 0xFFFEF08A.toInt()),
+        "ruby_flare" to BallTrailDef("ruby_flare", "Fulgor Carmesí", 1800, "Rombos cortantes de rubí y fuego escarlata", 0xFF4C0519.toInt(), 0xFFF43F5E.toInt(), 0xFFFFE4E6.toInt()),
         "plasma" to BallTrailDef("plasma", "Plasma Violeta", 2200, "Núcleo púrpura y magenta de alta energía", 0xFF2E1065.toInt(), 0xFFA855F7.toInt(), 0xFFF472B6.toInt()),
-        "eclipse" to BallTrailDef("eclipse", "Eclipse Solar", 3200, "Aura oscura rodeada de anillos dorados", 0xFF09090B.toInt(), 0xFFD97706.toInt(), 0xFFFEF08A.toInt())
-    )
-
-    val TOURNAMENT_ROUNDS: List<TournamentRound> = listOf(
-        TournamentRound(
-            index = 0, stageName = "CUARTOS DE FINAL", shortName = "Cuartos", skinId = "neon",
-            rivalName = "Centinela Neón", aiStyle = "IA Inicial · Velocidad moderada y margen amplio",
-            unlockSkinId = null,
-            ai = AiConfig(310f, 1900f, 0.32f, 74f, 0.0f, 0.25f, 0.11f)
-        ),
-        TournamentRound(
-            index = 1, stageName = "SEMIFINAL", shortName = "Semifinal", skinId = "retro89",
-            rivalName = "Táctico 89", aiStyle = "IA Táctica · Más veloz y busca ángulos con los bordes",
-            unlockSkinId = "retro89",
-            ai = AiConfig(425f, 2900f, 0.20f, 42f, 0.55f, 0.55f, 0.08f)
-        ),
-        TournamentRound(
-            index = 2, stageName = "FINAL", shortName = "Final", skinId = "fireice",
-            rivalName = "Titán Térmico", aiStyle = "IA Agresiva · Reacción rápida y anticipa rebotes en pared",
-            unlockSkinId = "fireice",
-            ai = AiConfig(530f, 4000f, 0.12f, 24f, 0.72f, 0.92f, 0.06f)
-        ),
-        TournamentRound(
-            index = 3, stageName = "GRAN CAMPEÓN", shortName = "Campeón", skinId = "voltcity",
-            rivalName = "Maestro Volt", aiStyle = "IA Maestra · Reflejos altos y lectura fina con margen humano",
-            unlockSkinId = "voltcity",
-            ai = AiConfig(620f, 4800f, 0.08f, 18f, 0.85f, 1.0f, 0.07f)
-        )
+        "void_nova" to BallTrailDef("void_nova", "Vacío Estelar", 2500, "Núcleo oscuro rodeado de halo ultravioleta y cian", 0xFF09061A.toInt(), 0xFF7C3AED.toInt(), 0xFF38BDF8.toInt()),
+        "eclipse" to BallTrailDef("eclipse", "Eclipse Solar", 3200, "Aura oscura rodeada de anillos dorados", 0xFF09090B.toInt(), 0xFFD97706.toInt(), 0xFFFEF08A.toInt()),
+        "rainbow_flux" to BallTrailDef("rainbow_flux", "Flujo Arcoíris", 3600, "Secuencia cromática de 6 tonos neón en movimiento", 0xFF22D3EE.toInt(), 0xFFA3E635.toInt(), 0xFFF472B6.toInt()),
+        "quantum_star" to BallTrailDef("quantum_star", "Estrella Cuántica", 4800, "Destellos en forma de estrella prismática de élite", 0xFF042F2E.toInt(), 0xFF2DD4BF.toInt(), 0xFFC084FC.toInt())
     )
 
     val TROPHIES: List<TrophyDef> = listOf(
-        TrophyDef("first_champion", "Primer Campeón", "Ganá 1 torneo completo", "★", "tournamentsWon", 1),
+        TrophyDef("cyborg_slayer", "Cazador Cyborg", "Derrotá a 15 rivales Cyborg en modo 1 Jugador", "★", "totalWins", 15),
         TrophyDef("clean_sheet", "Valla Invicta", "Ganá un partido sin recibir ningún punto", "◆", "cleanSheet", 1),
         TrophyDef("unstoppable", "Imparable", "Conseguí una racha de 5 victorias seguidas", "⚡", "bestWinStreak", 5),
         TrophyDef("total_fury", "Furia Total", "Conectá 10 Súper Golpes acumulados", "▲", "totalSuperShots", 10),
-        TrophyDef("ping_pong_legend", "Leyenda del Ping Pong", "Ganá 3 torneos completos", "♛", "tournamentsWon", 3),
+        TrophyDef("hard_legend", "Leyenda Difícil", "Ganá 10 partidos en dificultad Difícil", "♛", "totalHardWins", 10),
         TrophyDef("rally_master", "Maestro del Peloteo", "Lográ un peloteo de 20 golpes en un punto", "∞", "maxRally", 20),
         TrophyDef("orb_hunter", "Cazador de Orbes", "Recogé 25 Orbes de Poder acumulados", "◎", "totalOrbs", 25),
+        TrophyDef("orb_master", "Maestro de Orbes", "Recogé 75 Orbes de Poder acumulados", "✺", "totalOrbs", 75),
         TrophyDef("smash_king", "Rey del Smash", "Conectá 50 golpes Smash acumulados", "✦", "totalSmashes", 50),
-        TrophyDef("survivor_pro", "Superviviente Pro", "Alcanzá 25 golpes en Modo Supervivencia", "🔥", "survivalBest", 25),
+        TrophyDef("survivor_pro", "Domador de MACHINE", "Alcanzá 25 golpes ante MACHINE en Supervivencia", "🔥", "survivalBest", 25),
         TrophyDef("high_rank", "Rango Veterano", "Alcanzá el Nivel 10 de jugador", "⬆", "playerLevel", 10),
-        TrophyDef("collector", "Coleccionista", "Desbloqueá las 10 canchas/skins", "◈", "skinsCount", SKIN_ORDER.size),
-        TrophyDef("daily_hero", "Constancia Neón", "Completá todas las Misiones Diarias en un día", "☀", "dailyComplete", 1)
+        TrophyDef("collector", "Coleccionista", "Desbloqueá las ${SKIN_ORDER.size} canchas/skins", "◈", "skinsCount", SKIN_ORDER.size),
+        TrophyDef("daily_hero", "Constancia Neón", "Completá una tanda entera de Misiones", "☀", "dailyComplete", 1),
+        TrophyDef("mission_master", "Cazador de Misiones", "Completá 25 misiones en total", "✓", "totalMissions", 25)
     )
 
     fun missionRankLabel(rank: Int): String = when (rank) {
         1 -> "BÁSICA"
         2 -> "MEDIA"
-        3 -> "DIFÍCIL"
-        4 -> "EXPERTA"
-        5 -> "MAESTRA"
-        else -> "ÉLITE"
+        3 -> "AVANZADA"
+        4 -> "DIFÍCIL"
+        5 -> "EXPERTA"
+        6 -> "VETERANA"
+        7 -> "MAESTRA"
+        8 -> "ÉLITE"
+        9 -> "CAMPEÓN"
+        10 -> "TITÁN"
+        11 -> "LEYENDA"
+        else -> "MÍTICA"
     }
 
-    // 28 Misiones progresivas en 6 rangos de dificultad (6 activas ordenadas de Básica a Élite, escalando por Tier)
+    // 120 Misiones exigentes en 12 rangos progresivos (12 activas por tanda, escalando +45% por Tier)
     val MISSION_POOL: List<MissionTemplate> = listOf(
-        // Rango 1 — BÁSICA (25 ◈)
-        MissionTemplate("r1_smash", "smash", "Conectá {n} golpes Smash", 14, 25, 1),
-        MissionTemplate("r1_points", "points", "Anotá {n} puntos totales", 25, 25, 1),
-        MissionTemplate("r1_matches", "matches", "Jugá {n} partidas completas", 4, 25, 1),
-        MissionTemplate("r1_orbs", "orbs", "Recogé {n} Orbes de Poder", 6, 25, 1),
+        // Rango 1 — BÁSICA (20 ◈)
+        MissionTemplate("r1_smash", "smash", "Conectá {n} golpes Smash", 45, 20, 1),
+        MissionTemplate("r1_points", "points", "Anotá {n} puntos totales", 40, 20, 1),
+        MissionTemplate("r1_matches", "matches", "Jugá {n} partidas completas", 6, 20, 1),
+        MissionTemplate("r1_orbs", "orbs", "Recogé {n} Orbes de Poder", 12, 20, 1),
+        MissionTemplate("r1_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 55, 20, 1),
+        MissionTemplate("r1_cyborg", "cyborgDefeat", "Derrotá a {n} rivales Cyborg", 5, 20, 1),
+        MissionTemplate("r1_fever", "feverRally", "Alcanzá ¡FIEBRE! (peloteo ×10) {n} veces", 5, 20, 1),
+        MissionTemplate("r1_wins", "wins", "Ganá {n} partidos en modo 1J", 5, 20, 1),
+        MissionTemplate("r1_furious", "furious", "Lanzá {n} Pelotas Furiosas", 8, 20, 1),
+        MissionTemplate("r1_spec_orb", "specialOrbs", "Activá {n} Orbes tácticos", 5, 20, 1),
 
-        // Rango 2 — MEDIA (35 ◈)
-        MissionTemplate("r2_furious", "furious", "Lanzá {n} Pelotas Furiosas", 4, 35, 2),
-        MissionTemplate("r2_wins", "wins", "Ganá {n} partidos", 4, 35, 2),
-        MissionTemplate("r2_rally", "rally", "Lográ un peloteo de {n} golpes", 14, 35, 2, isPeak = true, maxScaledTarget = 32),
-        MissionTemplate("r2_survival", "survivalRun", "Lográ {n} golpes en Supervivencia", 15, 35, 2, isPeak = true, maxScaledTarget = 55),
-        MissionTemplate("r2_smash", "smash", "Conectá {n} golpes Smash", 24, 35, 2),
+        // Rango 2 — MEDIA (28 ◈)
+        MissionTemplate("r2_smash", "smash", "Conectá {n} golpes Smash", 75, 28, 2),
+        MissionTemplate("r2_points", "points", "Anotá {n} puntos totales", 70, 28, 2),
+        MissionTemplate("r2_matches", "matches", "Jugá {n} partidas completas", 10, 28, 2),
+        MissionTemplate("r2_orbs", "orbs", "Recogé {n} Orbes de Poder", 20, 28, 2),
+        MissionTemplate("r2_surv_run", "survivalRun", "Lográ {n} golpes seguidos ante MACHINE", 25, 28, 2, isPeak = true, maxScaledTarget = 75),
+        MissionTemplate("r2_rally", "rally", "Lográ un peloteo de {n} golpes", 22, 28, 2, isPeak = true, maxScaledTarget = 50),
+        MissionTemplate("r2_furious", "furious", "Lanzá {n} Pelotas Furiosas", 14, 28, 2),
+        MissionTemplate("r2_wins", "wins", "Ganá {n} partidos en modo 1J", 8, 28, 2),
+        MissionTemplate("r2_streak", "winStreak", "Lográ una racha de {n} victorias seguidas", 3, 28, 2, isPeak = true, maxScaledTarget = 12),
+        MissionTemplate("r2_machine_pt", "machineBeat", "Superá a MACHINE (anotá punto) {n} veces", 3, 28, 2),
 
-        // Rango 3 — DIFÍCIL (45 ◈)
-        MissionTemplate("r3_points", "points", "Anotá {n} puntos totales", 55, 45, 3),
-        MissionTemplate("r3_orbs", "orbs", "Recogé {n} Orbes de Poder", 12, 45, 3),
-        MissionTemplate("r3_tourney", "tourneyWin", "Ganá {n} rondas del Torneo", 3, 45, 3),
-        MissionTemplate("r3_shield", "shieldSave", "Bloqueá {n} goles con Escudo Trasero", 2, 45, 3),
-        MissionTemplate("r3_wins", "wins", "Ganá {n} partidos", 6, 45, 3),
+        // Rango 3 — AVANZADA (36 ◈)
+        MissionTemplate("r3_smash", "smash", "Conectá {n} golpes Smash", 110, 36, 3),
+        MissionTemplate("r3_points", "points", "Anotá {n} puntos totales", 105, 36, 3),
+        MissionTemplate("r3_hard", "hardWin", "Ganá {n} partidos en dificultad Difícil", 3, 36, 3),
+        MissionTemplate("r3_shield", "shieldSave", "Bloqueá {n} goles con Escudo Trasero", 4, 36, 3),
+        MissionTemplate("r3_surv_lvl", "survivalLevel", "Alcanzá el Nivel {n} de MACHINE", 5, 36, 3, isPeak = true, maxScaledTarget = 14),
+        MissionTemplate("r3_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 105, 36, 3),
+        MissionTemplate("r3_cyborg", "cyborgDefeat", "Derrotá a {n} rivales Cyborg", 10, 36, 3),
+        MissionTemplate("r3_fever", "feverRally", "Alcanzá ¡FIEBRE! (peloteo ×10) {n} veces", 10, 36, 3),
+        MissionTemplate("r3_spec_orb", "specialOrbs", "Activá {n} Orbes tácticos", 10, 36, 3),
+        MissionTemplate("r3_orbs", "orbs", "Recogé {n} Orbes de Poder", 30, 36, 3),
 
-        // Rango 4 — EXPERTA (55 ◈)
-        MissionTemplate("r4_smash", "smash", "Conectá {n} golpes Smash", 42, 55, 4),
-        MissionTemplate("r4_furious", "furious", "Lanzá {n} Pelotas Furiosas", 9, 55, 4),
-        MissionTemplate("r4_rally", "rally", "Lográ un peloteo de {n} golpes", 20, 55, 4, isPeak = true, maxScaledTarget = 36),
-        MissionTemplate("r4_survival", "survivalRun", "Lográ {n} golpes en Supervivencia", 25, 55, 4, isPeak = true, maxScaledTarget = 60),
-        MissionTemplate("r4_clean", "cleanWin", "Ganá {n} partidos con Valla Invicta", 1, 55, 4),
+        // Rango 4 — DIFÍCIL (45 ◈)
+        MissionTemplate("r4_smash", "smash", "Conectá {n} golpes Smash", 155, 45, 4),
+        MissionTemplate("r4_points", "points", "Anotá {n} puntos totales", 145, 45, 4),
+        MissionTemplate("r4_wins", "wins", "Ganá {n} partidos en modo 1J", 12, 45, 4),
+        MissionTemplate("r4_furious", "furious", "Lanzá {n} Pelotas Furiosas", 22, 45, 4),
+        MissionTemplate("r4_clean", "cleanWin", "Ganá {n} partidos con Valla Invicta", 2, 45, 4),
+        MissionTemplate("r4_surv_run", "survivalRun", "Lográ {n} golpes seguidos ante MACHINE", 34, 45, 4, isPeak = true, maxScaledTarget = 85),
+        MissionTemplate("r4_rally", "rally", "Lográ un peloteo de {n} golpes", 27, 45, 4, isPeak = true, maxScaledTarget = 55),
+        MissionTemplate("r4_matches", "matches", "Jugá {n} partidas completas", 16, 45, 4),
+        MissionTemplate("r4_hard", "hardWin", "Ganá {n} partidos en dificultad Difícil", 5, 45, 4),
+        MissionTemplate("r4_machine_pt", "machineBeat", "Superá a MACHINE (anotá punto) {n} veces", 6, 45, 4),
 
-        // Rango 5 — MAESTRA (68 ◈)
-        MissionTemplate("r5_points", "points", "Anotá {n} puntos totales", 95, 68, 5),
-        MissionTemplate("r5_wins", "wins", "Ganá {n} partidos", 10, 68, 5),
-        MissionTemplate("r5_orbs", "orbs", "Recogé {n} Orbes de Poder", 22, 68, 5),
-        MissionTemplate("r5_matches", "matches", "Jugá {n} partidas completas", 11, 68, 5),
-        MissionTemplate("r5_tourney", "tourneyWin", "Ganá {n} rondas del Torneo", 5, 68, 5),
+        // Rango 5 — EXPERTA (55 ◈)
+        MissionTemplate("r5_smash", "smash", "Conectá {n} golpes Smash", 210, 55, 5),
+        MissionTemplate("r5_orbs", "orbs", "Recogé {n} Orbes de Poder", 45, 55, 5),
+        MissionTemplate("r5_spec_orb", "specialOrbs", "Activá {n} Orbes tácticos", 16, 55, 5),
+        MissionTemplate("r5_shield", "shieldSave", "Bloqueá {n} goles con Escudo Trasero", 7, 55, 5),
+        MissionTemplate("r5_surv_lvl", "survivalLevel", "Alcanzá el Nivel {n} de MACHINE", 7, 55, 5, isPeak = true, maxScaledTarget = 16),
+        MissionTemplate("r5_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 180, 55, 5),
+        MissionTemplate("r5_cyborg", "cyborgDefeat", "Derrotá a {n} rivales Cyborg", 16, 55, 5),
+        MissionTemplate("r5_fever", "feverRally", "Alcanzá ¡FIEBRE! (peloteo ×10) {n} veces", 16, 55, 5),
+        MissionTemplate("r5_streak", "winStreak", "Lográ una racha de {n} victorias seguidas", 5, 55, 5, isPeak = true, maxScaledTarget = 15),
+        MissionTemplate("r5_points", "points", "Anotá {n} puntos totales", 195, 55, 5),
 
-        // Rango 6 — ÉLITE (85 ◈)
-        MissionTemplate("r6_tourney_full", "tourneyFull", "Ganá {n} Torneo completo", 1, 85, 6),
-        MissionTemplate("r6_smash", "smash", "Conectá {n} golpes Smash", 70, 85, 6),
-        MissionTemplate("r6_furious", "furious", "Lanzá {n} Pelotas Furiosas", 15, 85, 6),
-        MissionTemplate("r6_survival", "survivalRun", "Lográ {n} golpes en Supervivencia", 36, 85, 6, isPeak = true, maxScaledTarget = 70)
+        // Rango 6 — VETERANA (66 ◈)
+        MissionTemplate("r6_smash", "smash", "Conectá {n} golpes Smash", 270, 66, 6),
+        MissionTemplate("r6_furious", "furious", "Lanzá {n} Pelotas Furiosas", 34, 66, 6),
+        MissionTemplate("r6_wins", "wins", "Ganá {n} partidos en modo 1J", 18, 66, 6),
+        MissionTemplate("r6_hard", "hardWin", "Ganá {n} partidos en dificultad Difícil", 8, 66, 6),
+        MissionTemplate("r6_clean", "cleanWin", "Ganá {n} partidos con Valla Invicta", 4, 66, 6),
+        MissionTemplate("r6_surv_run", "survivalRun", "Lográ {n} golpes seguidos ante MACHINE", 44, 66, 6, isPeak = true, maxScaledTarget = 95),
+        MissionTemplate("r6_rally", "rally", "Lográ un peloteo de {n} golpes", 32, 66, 6, isPeak = true, maxScaledTarget = 62),
+        MissionTemplate("r6_matches", "matches", "Jugá {n} partidas completas", 24, 66, 6),
+        MissionTemplate("r6_orbs", "orbs", "Recogé {n} Orbes de Poder", 65, 66, 6),
+        MissionTemplate("r6_machine_pt", "machineBeat", "Superá a MACHINE (anotá punto) {n} veces", 10, 66, 6),
+
+        // Rango 7 — MAESTRA (78 ◈)
+        MissionTemplate("r7_smash", "smash", "Conectá {n} golpes Smash", 340, 78, 7),
+        MissionTemplate("r7_points", "points", "Anotá {n} puntos totales", 275, 78, 7),
+        MissionTemplate("r7_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 280, 78, 7),
+        MissionTemplate("r7_surv_lvl", "survivalLevel", "Alcanzá el Nivel {n} de MACHINE", 9, 78, 7, isPeak = true, maxScaledTarget = 18),
+        MissionTemplate("r7_cyborg", "cyborgDefeat", "Derrotá a {n} rivales Cyborg", 24, 78, 7),
+        MissionTemplate("r7_fever", "feverRally", "Alcanzá ¡FIEBRE! (peloteo ×10) {n} veces", 24, 78, 7),
+        MissionTemplate("r7_spec_orb", "specialOrbs", "Activá {n} Orbes tácticos", 24, 78, 7),
+        MissionTemplate("r7_shield", "shieldSave", "Bloqueá {n} goles con Escudo Trasero", 11, 78, 7),
+        MissionTemplate("r7_streak", "winStreak", "Lográ una racha de {n} victorias seguidas", 7, 78, 7, isPeak = true, maxScaledTarget = 18),
+        MissionTemplate("r7_furious", "furious", "Lanzá {n} Pelotas Furiosas", 48, 78, 7),
+
+        // Rango 8 — ÉLITE (90 ◈)
+        MissionTemplate("r8_smash", "smash", "Conectá {n} golpes Smash", 420, 90, 8),
+        MissionTemplate("r8_points", "points", "Anotá {n} puntos totales", 360, 90, 8),
+        MissionTemplate("r8_wins", "wins", "Ganá {n} partidos en modo 1J", 26, 90, 8),
+        MissionTemplate("r8_hard", "hardWin", "Ganá {n} partidos en dificultad Difícil", 12, 90, 8),
+        MissionTemplate("r8_clean", "cleanWin", "Ganá {n} partidos con Valla Invicta", 6, 90, 8),
+        MissionTemplate("r8_surv_run", "survivalRun", "Lográ {n} golpes seguidos ante MACHINE", 55, 90, 8, isPeak = true, maxScaledTarget = 108),
+        MissionTemplate("r8_rally", "rally", "Lográ un peloteo de {n} golpes", 38, 90, 8, isPeak = true, maxScaledTarget = 70),
+        MissionTemplate("r8_orbs", "orbs", "Recogé {n} Orbes de Poder", 95, 90, 8),
+        MissionTemplate("r8_matches", "matches", "Jugá {n} partidas completas", 34, 90, 8),
+        MissionTemplate("r8_machine_pt", "machineBeat", "Superá a MACHINE (anotá punto) {n} veces", 15, 90, 8),
+
+        // Rango 9 — CAMPEÓN (105 ◈)
+        MissionTemplate("r9_smash", "smash", "Conectá {n} golpes Smash", 520, 105, 9),
+        MissionTemplate("r9_furious", "furious", "Lanzá {n} Pelotas Furiosas", 68, 105, 9),
+        MissionTemplate("r9_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 420, 105, 9),
+        MissionTemplate("r9_surv_lvl", "survivalLevel", "Alcanzá el Nivel {n} de MACHINE", 11, 105, 9, isPeak = true, maxScaledTarget = 20),
+        MissionTemplate("r9_cyborg", "cyborgDefeat", "Derrotá a {n} rivales Cyborg", 34, 105, 9),
+        MissionTemplate("r9_fever", "feverRally", "Alcanzá ¡FIEBRE! (peloteo ×10) {n} veces", 35, 105, 9),
+        MissionTemplate("r9_spec_orb", "specialOrbs", "Activá {n} Orbes tácticos", 36, 105, 9),
+        MissionTemplate("r9_shield", "shieldSave", "Bloqueá {n} goles con Escudo Trasero", 16, 105, 9),
+        MissionTemplate("r9_streak", "winStreak", "Lográ una racha de {n} victorias seguidas", 9, 105, 9, isPeak = true, maxScaledTarget = 20),
+        MissionTemplate("r9_points", "points", "Anotá {n} puntos totales", 460, 105, 9),
+
+        // Rango 10 — TITÁN (120 ◈)
+        MissionTemplate("r10_smash", "smash", "Conectá {n} golpes Smash", 640, 120, 10),
+        MissionTemplate("r10_wins", "wins", "Ganá {n} partidos en modo 1J", 36, 120, 10),
+        MissionTemplate("r10_hard", "hardWin", "Ganá {n} partidos en dificultad Difícil", 18, 120, 10),
+        MissionTemplate("r10_clean", "cleanWin", "Ganá {n} partidos con Valla Invicta", 9, 120, 10),
+        MissionTemplate("r10_surv_run", "survivalRun", "Lográ {n} golpes seguidos ante MACHINE", 68, 120, 10, isPeak = true, maxScaledTarget = 120),
+        MissionTemplate("r10_rally", "rally", "Lográ un peloteo de {n} golpes", 45, 120, 10, isPeak = true, maxScaledTarget = 78),
+        MissionTemplate("r10_orbs", "orbs", "Recogé {n} Orbes de Poder", 135, 120, 10),
+        MissionTemplate("r10_matches", "matches", "Jugá {n} partidas completas", 46, 120, 10),
+        MissionTemplate("r10_furious", "furious", "Lanzá {n} Pelotas Furiosas", 92, 120, 10),
+        MissionTemplate("r10_machine_pt", "machineBeat", "Superá a MACHINE (anotá punto) {n} veces", 22, 120, 10),
+
+        // Rango 11 — LEYENDA (140 ◈)
+        MissionTemplate("r11_smash", "smash", "Conectá {n} golpes Smash", 780, 140, 11),
+        MissionTemplate("r11_points", "points", "Anotá {n} puntos totales", 620, 140, 11),
+        MissionTemplate("r11_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 640, 140, 11),
+        MissionTemplate("r11_surv_lvl", "survivalLevel", "Alcanzá el Nivel {n} de MACHINE", 13, 140, 11, isPeak = true, maxScaledTarget = 22),
+        MissionTemplate("r11_cyborg", "cyborgDefeat", "Derrotá a {n} rivales Cyborg", 46, 140, 11),
+        MissionTemplate("r11_fever", "feverRally", "Alcanzá ¡FIEBRE! (peloteo ×10) {n} veces", 50, 140, 11),
+        MissionTemplate("r11_spec_orb", "specialOrbs", "Activá {n} Orbes tácticos", 52, 140, 11),
+        MissionTemplate("r11_shield", "shieldSave", "Bloqueá {n} goles con Escudo Trasero", 24, 140, 11),
+        MissionTemplate("r11_streak", "winStreak", "Lográ una racha de {n} victorias seguidas", 12, 140, 11, isPeak = true, maxScaledTarget = 24),
+        MissionTemplate("r11_hard", "hardWin", "Ganá {n} partidos en dificultad Difícil", 25, 140, 11),
+
+        // Rango 12 — MÍTICA (165 ◈)
+        MissionTemplate("r12_smash", "smash", "Conectá {n} golpes Smash", 950, 165, 12),
+        MissionTemplate("r12_points", "points", "Anotá {n} puntos totales", 820, 165, 12),
+        MissionTemplate("r12_wins", "wins", "Ganá {n} partidos en modo 1J", 52, 165, 12),
+        MissionTemplate("r12_furious", "furious", "Lanzá {n} Pelotas Furiosas", 135, 165, 12),
+        MissionTemplate("r12_clean", "cleanWin", "Ganá {n} partidos con Valla Invicta", 14, 165, 12),
+        MissionTemplate("r12_surv_run", "survivalRun", "Lográ {n} golpes seguidos ante MACHINE", 85, 165, 12, isPeak = true, maxScaledTarget = 140),
+        MissionTemplate("r12_rally", "rally", "Lográ un peloteo de {n} golpes", 54, 165, 12, isPeak = true, maxScaledTarget = 90),
+        MissionTemplate("r12_orbs", "orbs", "Recogé {n} Orbes de Poder", 200, 165, 12),
+        MissionTemplate("r12_surv_tot", "survivalTotal", "Conectá {n} golpes totales ante MACHINE", 950, 165, 12),
+        MissionTemplate("r12_machine_pt", "machineBeat", "Superá a MACHINE (anotá punto) {n} veces", 32, 165, 12)
     )
 
     val ORB_TYPES: List<OrbDef> = listOf(
@@ -648,7 +882,13 @@ object GameCatalog {
         OrbDef("freeze", "❄", 0xFF67E8F9.toInt(), "Hielo Rival", "¡RIVAL CONGELADO!", "Ralentiza al rival a la mitad de velocidad durante 4.5 segundos."),
         OrbDef("turbo", "»", 0xFFFB923C.toInt(), "Bola Turbo", "¡BOLA TURBO!", "Dispara la pelota de golpe al arco rival con un +32% de velocidad."),
         OrbDef("magnet", "◎", 0xFFC084FC.toInt(), "Curva Fantasma", "¡CURVA FANTASMA!", "Aplica una curva pronunciada e impredecible hacia el lado rival."),
-        OrbDef("goldorb", "◈", 0xFFFDE047.toInt(), "Orbe Dorado", "¡+8 ◈ Y +25% PODER!", "Otorga +8 Créditos, +10 XP y +25% de Barra de Poder al instante.")
+        OrbDef("goldorb", "◈", 0xFFFDE047.toInt(), "Orbe Dorado", "¡+8 ◈ Y +25% PODER!", "Otorga +8 Créditos, +10 XP y +25% de Barra de Poder al instante."),
+        OrbDef("overdrive", "★", 0xFFF97316.toInt(), "Furia Instantánea", "¡FURIA AL 100%!", "Llena tu Barra de Poder al 100% al instante para tu próximo golpe."),
+        OrbDef("slowmo", "◷", 0xFF818CF8.toInt(), "Cámara Lenta", "¡BOLA LENTA!", "Frena la pelota un 35% y apaga su furia para recuperar el control."),
+        OrbDef("phantom", "◇", 0xFFE879F9.toInt(), "Bola Fantasma", "¡BOLA FANTASMA!", "Vuelve la pelota casi invisible durante 3.2s (parpadea al acercarse)."),
+        OrbDef("warp", "⇄", 0xFF2DD4BF.toInt(), "Salto Cuántico", "¡TELETRANSPORTE!", "Teletransporta la pelota a otra altura rumbo al rival por sorpresa."),
+        OrbDef("vortex", "✺", 0xFFA3E635.toInt(), "Zig-Zag Caótico", "¡ZIG-ZAG CAÓTICO!", "Hace oscilar la trayectoria en ondas impredecibles durante 3.5s."),
+        OrbDef("siphon", "▼", 0xFFFB7185.toInt(), "Drenaje de Poder", "¡DRENAJE +5 ◈!", "Frena al rival 3.5s, absorbe energía (+35% Poder) y suma +5 ◈ y +6 XP.")
     )
 
     val MUSIC_TRACKS: Map<String, MusicTrackDef> = linkedMapOf(
@@ -701,6 +941,41 @@ object GameCatalog {
             "royal", 124, WaveType.SAWTOOTH, WaveType.TRIANGLE, 2600f, 540f, 0.11f, 0.23f, 0.66f, 0.72f,
             intArrayOf(69, 73, 76, 81, 0, 76, 73, 76, 74, 78, 81, 86, 0, 81, 78, 74, 76, 80, 83, 88, 0, 83, 80, 76, 81, 76, 73, 69, 76, 0, 81, 0),
             intArrayOf(45, 0, 45, 52, 45, 0, 52, 0, 50, 0, 50, 57, 50, 0, 57, 0, 52, 0, 52, 59, 52, 0, 59, 0, 45, 0, 52, 0, 45, 52, 45, 0)
+        ),
+        "glacier" to MusicTrackDef(
+            "glacier", 118, WaveType.TRIANGLE, WaveType.SINE, 2800f, 440f, 0.15f, 0.24f, 0.82f, 0.84f,
+            intArrayOf(73, 76, 80, 85, 0, 80, 76, 80, 71, 75, 78, 83, 0, 78, 75, 78, 69, 73, 76, 81, 0, 76, 73, 76, 68, 71, 76, 80, 78, 75, 73, 0),
+            intArrayOf(49, 0, 56, 0, 49, 0, 56, 0, 47, 0, 54, 0, 47, 0, 54, 0, 45, 0, 52, 0, 45, 0, 52, 0, 44, 0, 51, 0, 47, 0, 49, 0)
+        ),
+        "toxic" to MusicTrackDef(
+            "toxic", 136, WaveType.SQUARE, WaveType.SAWTOOTH, 1650f, 310f, 0.09f, 0.26f, 0.44f, 0.56f,
+            intArrayOf(66, 0, 67, 66, 73, 0, 70, 67, 66, 0, 78, 0, 73, 70, 67, 66, 67, 0, 70, 73, 74, 0, 73, 70, 67, 66, 64, 66, 70, 0, 73, 0),
+            intArrayOf(42, 42, 0, 42, 43, 0, 42, 40, 42, 42, 54, 0, 42, 43, 42, 0, 43, 43, 0, 43, 46, 0, 43, 42, 40, 40, 0, 42, 43, 42, 42, 0)
+        ),
+        "nebula" to MusicTrackDef(
+            "nebula", 110, WaveType.SINE, WaveType.TRIANGLE, 1950f, 410f, 0.16f, 0.23f, 0.90f, 0.86f,
+            intArrayOf(62, 69, 74, 77, 81, 0, 77, 74, 65, 72, 77, 81, 84, 0, 81, 77, 67, 74, 79, 82, 86, 0, 82, 79, 69, 76, 81, 85, 81, 76, 74, 0),
+            intArrayOf(38, 0, 45, 0, 50, 0, 45, 0, 41, 0, 48, 0, 53, 0, 48, 0, 43, 0, 50, 0, 55, 0, 50, 0, 45, 0, 52, 0, 45, 0, 38, 0)
+        ),
+        "arcade84" to MusicTrackDef(
+            "arcade84", 144, WaveType.SQUARE, WaveType.SQUARE, 3600f, 760f, 0.085f, 0.16f, 0.48f, 0.54f,
+            intArrayOf(67, 71, 74, 79, 74, 71, 74, 79, 72, 76, 79, 84, 79, 76, 79, 0, 74, 78, 81, 86, 81, 78, 74, 71, 72, 74, 76, 79, 83, 0, 79, 0),
+            intArrayOf(43, 55, 43, 55, 43, 55, 43, 50, 48, 60, 48, 60, 48, 60, 48, 55, 50, 62, 50, 62, 50, 62, 50, 57, 48, 50, 52, 55, 43, 50, 43, 0)
+        ),
+        "bloodmoon" to MusicTrackDef(
+            "bloodmoon", 130, WaveType.SAWTOOTH, WaveType.SAWTOOTH, 1780f, 340f, 0.10f, 0.25f, 0.62f, 0.68f,
+            intArrayOf(60, 0, 67, 68, 67, 63, 62, 0, 60, 0, 72, 71, 68, 67, 63, 0, 65, 0, 72, 74, 72, 68, 67, 65, 67, 71, 74, 75, 74, 71, 67, 0),
+            intArrayOf(36, 36, 0, 36, 48, 0, 36, 39, 36, 36, 0, 36, 44, 0, 43, 39, 41, 41, 0, 41, 53, 0, 41, 44, 43, 43, 0, 43, 47, 0, 43, 39)
+        ),
+        "quantum" to MusicTrackDef(
+            "quantum", 140, WaveType.SAWTOOTH, WaveType.TRIANGLE, 2900f, 480f, 0.105f, 0.23f, 0.60f, 0.70f,
+            intArrayOf(71, 74, 78, 83, 78, 74, 81, 78, 67, 71, 74, 79, 74, 71, 78, 74, 69, 73, 76, 81, 76, 73, 79, 76, 66, 70, 73, 78, 82, 78, 74, 73),
+            intArrayOf(47, 47, 59, 47, 47, 54, 47, 50, 43, 43, 55, 43, 43, 50, 43, 47, 45, 45, 57, 45, 45, 52, 45, 49, 42, 42, 54, 42, 46, 49, 47, 42)
+        ),
+        SURVIVAL_SKIN_ID to MusicTrackDef(
+            SURVIVAL_SKIN_ID, 148, WaveType.SAWTOOTH, WaveType.SAWTOOTH, 2250f, 330f, 0.10f, 0.27f, 0.48f, 0.58f,
+            intArrayOf(64, 64, 67, 64, 70, 69, 67, 64, 76, 0, 75, 71, 70, 67, 64, 62, 64, 67, 70, 71, 76, 0, 79, 76, 75, 71, 70, 67, 64, 0, 67, 70),
+            intArrayOf(40, 40, 40, 52, 40, 40, 43, 40, 40, 40, 52, 40, 46, 43, 41, 40, 38, 38, 50, 38, 40, 40, 52, 40, 43, 43, 46, 43, 40, 40, 47, 43)
         )
     )
 }

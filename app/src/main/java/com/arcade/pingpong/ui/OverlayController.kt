@@ -163,6 +163,7 @@ class OverlayController(
         }
         labelLeft = NeonUi.styledText(ctx, "TÚ", 10.5f, bold = true).apply {
             letterSpacing = 0.14f
+            maxLines = 1
             setPadding(0, 0, NeonUi.dp(ctx, 8f), NeonUi.dp(ctx, 3f))
         }
         scorePlayerText = NeonUi.styledText(ctx, "0", 24f, bold = true, mono = true)
@@ -199,10 +200,10 @@ class OverlayController(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        diffLabel = NeonUi.styledText(ctx, "TORNEO", 11f, bold = true, gravity = Gravity.CENTER).apply {
+        diffLabel = NeonUi.styledText(ctx, "NORMAL", 11f, bold = true, gravity = Gravity.CENTER).apply {
             letterSpacing = 0.12f
         }
-        targetLabel = NeonUi.styledText(ctx, "PRIMERO A 5", 9.5f, bold = false, gravity = Gravity.CENTER).apply {
+        targetLabel = NeonUi.styledText(ctx, "PRIMERO A 7", 9.5f, bold = false, gravity = Gravity.CENTER).apply {
             letterSpacing = 0.08f
             setPadding(0, NeonUi.dp(ctx, 2f), 0, 0)
         }
@@ -222,8 +223,9 @@ class OverlayController(
             gravity = Gravity.START or Gravity.BOTTOM
         }
         scoreAiText = NeonUi.styledText(ctx, "0", 24f, bold = true, mono = true)
-        labelRight = NeonUi.styledText(ctx, "IA", 10.5f, bold = true).apply {
-            letterSpacing = 0.14f
+        labelRight = NeonUi.styledText(ctx, "KRON-07", 10.5f, bold = true).apply {
+            letterSpacing = 0.12f
+            maxLines = 1
             setPadding(NeonUi.dp(ctx, 8f), 0, 0, NeonUi.dp(ctx, 3f))
         }
         scoreRowP2.addView(scoreAiText)
@@ -502,15 +504,7 @@ class OverlayController(
     }
 
     private fun updateHudLabelsImmediate() {
-        val skin = engine.activeSkin
         when (engine.mode) {
-            GameMode.TOURNAMENT -> {
-                val round = GameCatalog.TOURNAMENT_ROUNDS[engine.tournament.currentRound.coerceIn(0, 3)]
-                labelLeft.text = "TÚ"; labelRight.text = "IA"
-                diffLabel.text = "R${round.index + 1}/4 · ${round.shortName.uppercase()}"
-                targetLabel.text = "${skin.arenaTitle.uppercase()} · A ${GameConstants.TOURNAMENT_WIN_SCORE}"
-                footerHint.text = "Torneo R${round.index + 1}: ${round.rivalName} · 3 Smash = Pelota Furiosa"
-            }
             GameMode.TWO_P -> {
                 labelLeft.text = "J1"; labelRight.text = "J2"
                 diffLabel.text = "2 JUGADORES"
@@ -519,15 +513,15 @@ class OverlayController(
             }
             GameMode.SURVIVAL -> {
                 labelLeft.text = "RACHA"; labelRight.text = "RÉCORD"
-                diffLabel.text = "SUPERVIVENCIA"
-                targetLabel.text = "IA NV. ${engine.survivalLevel}"
-                footerHint.text = "Cada 5 golpes la IA acelera · 3 Smash = Pelota Furiosa"
+                diffLabel.text = "VS ${GameCatalog.SURVIVAL_RIVAL_NAME}"
+                targetLabel.text = "${GameCatalog.SURVIVAL_RIVAL_NAME} NV. ${engine.survivalLevel}"
+                footerHint.text = "Arena exclusiva: Núcleo Máquina · Cada 5 golpes MACHINE acelera · 3 Smash = Pelota Furiosa"
             }
             GameMode.VS_AI -> {
-                labelLeft.text = "TÚ"; labelRight.text = "IA"
+                labelLeft.text = "TÚ"; labelRight.text = engine.currentRivalName
                 diffLabel.text = engine.difficulty.label
                 targetLabel.text = "PRIMERO A ${GameConstants.QUICK_WIN_SCORE}"
-                footerHint.text = "Arrastrá para mover · Empujá o deslizá rápido para SMASH · 3 Smash = Pelota Furiosa"
+                footerHint.text = "1J vs ${engine.currentRivalName} · Empujá o deslizá rápido para SMASH · 3 Smash = Pelota Furiosa"
             }
         }
     }
@@ -636,7 +630,6 @@ class OverlayController(
             GameState.SKINS -> buildShopOverlay(skin)
             GameState.TROPHIES -> buildTrophiesOverlay(skin)
             GameState.SETTINGS -> wrapScrollSafe(buildSettingsOverlay(skin), skin)
-            GameState.INTERMISSION -> wrapScrollSafe(buildIntermissionOverlay(skin), skin)
             GameState.PAUSED -> wrapScrollSafe(buildPauseOverlay(skin), skin)
             GameState.GAMEOVER -> wrapScrollSafe(buildGameOverOverlay(skin), skin)
             else -> return
@@ -830,6 +823,9 @@ class OverlayController(
         if (engine.profile.dailyStreak > 0) {
             profilePill.addView(NeonUi.styledText(ctx, "  🔥 ${engine.profile.dailyStreak}d", 10f, 0xFFFB923C.toInt(), bold = true))
         }
+        if (engine.settings.adminMode) {
+            profilePill.addView(NeonUi.styledText(ctx, "  ★ ADMIN", 9.5f, 0xFFE879F9.toInt(), bold = true, mono = true))
+        }
 
         // Esquina superior derecha: Botón de Ajustes centrado en su recuadro
         val settingsSize = NeonUi.dp(ctx, 32f)
@@ -860,17 +856,9 @@ class OverlayController(
         }
         root.addView(titleView)
 
-        // CTA Principal: MODO TORNEO
-        val round = GameCatalog.TOURNAMENT_ROUNDS[engine.tournament.currentRound.coerceIn(0, 3)]
-        val ctaSub = when {
-            engine.tournament.currentRound > 0 -> "Continuar · Ronda ${round.index + 1}/4 (${round.shortName})"
-            engine.tournament.tournamentsWon > 0 -> {
-                val t = if (engine.tournament.tournamentsWon == 1) "1 título" else "${engine.tournament.tournamentsWon} títulos"
-                "4 Rondas · $t · Desbloqueá Canchas"
-            }
-            else -> "4 Rondas · Desbloqueá Canchas"
-        }
-        val tournamentCta = LinearLayout(ctx).apply {
+        // CTA Principal: 1 JUGADOR
+        val winsPart = if (engine.records.totalWins > 0) " · ${engine.records.totalWins} victorias" else ""
+        val singlePlayerCta = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = NeonUi.gradientBg(
@@ -884,15 +872,15 @@ class OverlayController(
                 bottomMargin = NeonUi.dp(ctx, 7f)
             }
             isClickable = true; isFocusable = true
-            setOnClickListener { engine.openTournamentIntermission(false, null) }
+            setOnClickListener { engine.openQuickPlayMenu() }
         }
-        tournamentCta.addView(NeonUi.styledText(ctx, "MODO TORNEO", 14.5f, skin.textDark, bold = true, mono = skin.pixelated, gravity = Gravity.CENTER).apply {
+        singlePlayerCta.addView(NeonUi.styledText(ctx, "1 JUGADOR", 15f, skin.textDark, bold = true, mono = skin.pixelated, gravity = Gravity.CENTER).apply {
             letterSpacing = 0.10f
         })
-        tournamentCta.addView(NeonUi.styledText(ctx, ctaSub, 10f, NeonUi.withAlpha(skin.textDark, 0.85f), bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
-        root.addView(tournamentCta)
+        singlePlayerCta.addView(NeonUi.styledText(ctx, "Desafiá Cyborgs · ${engine.difficulty.label}$winsPart", 10f, NeonUi.withAlpha(skin.textDark, 0.85f), bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
+        root.addView(singlePlayerCta)
 
-        // Fila 1 de modos secundarios
+        // Fila 1 de modos secundarios (2 Jugadores y Supervivencia)
         val row1 = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -902,13 +890,8 @@ class OverlayController(
             ).apply { bottomMargin = NeonUi.dp(ctx, 6f) }
         }
         val gap = NeonUi.dp(ctx, 7f)
-        row1.addView(NeonUi.secondaryButton(ctx, "Partida Rápida", skin, compact = true, borderColor = skin.accent1) {
-            engine.openQuickPlayMenu()
-        })
         row1.addView(NeonUi.secondaryButton(ctx, "2 Jugadores", skin, compact = true, borderColor = skin.accent2) {
             engine.openSetup2PMenu()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = gap }
         })
         row1.addView(NeonUi.secondaryButton(ctx, "Supervivencia", skin, compact = true, borderColor = 0xFFFB923C.toInt()) {
             engine.openSetupSurvivalMenu()
@@ -945,15 +928,16 @@ class OverlayController(
 
         // Estado + ayuda
         val eqSkin = GameCatalog.getSkin(engine.equippedSkinId)
+        val skinsShown = if (engine.settings.adminMode) GameCatalog.SKIN_ORDER.size else engine.unlockedSkins.size
         val supPart = if (engine.survivalBest > 0) " · Sup.: ${engine.survivalBest}" else ""
         root.addView(NeonUi.styledText(
             ctx,
-            "Arena: ${eqSkin.name} · Skins: ${engine.unlockedSkins.size}/${GameCatalog.SKIN_ORDER.size} · Trofeos: ${engine.unlockedTrophies.size}/${GameCatalog.TROPHIES.size}$supPart",
+            "Arena: ${eqSkin.name} · Skins: $skinsShown/${GameCatalog.SKIN_ORDER.size} · Trofeos: ${engine.unlockedTrophies.size}/${GameCatalog.TROPHIES.size}$supPart",
             10f, skin.mutedColor, gravity = Gravity.CENTER
         ))
         root.addView(NeonUi.styledText(
             ctx,
-            "3 golpes Smash cargan el 100% y desatan la PELOTA FURIOSA · 8 Orbes de Poder en cancha",
+            "3 golpes Smash cargan el 100% y desatan la PELOTA FURIOSA · ${GameCatalog.ORB_TYPES.size} Orbes de Poder en cancha",
             9.5f, NeonUi.withAlpha(skin.mutedColor, 0.85f), gravity = Gravity.CENTER
         ).apply { setPadding(0, NeonUi.dp(ctx, 2f), 0, 0) })
 
@@ -992,7 +976,7 @@ class OverlayController(
         val items = listOf(
             "1" to "Mové y Rematá: Arrastrá para mover. Empujá adelante, deslizá rápido o pegá con los bordes para hacer SMASH (+34%).",
             "2" to "Pelota Furiosa: Con 3 Smash llenás la barra al 100% y tu próximo tiro sale ardiendo a velocidad extrema.",
-            "3" to "8 Orbes, 10 Arenas y Misiones: Golpeá orbes en cancha, ganá el Torneo y completá misiones diarias para ganar ◈ Monedas."
+            "3" to "${GameCatalog.ORB_TYPES.size} Orbes, ${GameCatalog.SKIN_ORDER.size} Arenas, ${GameCatalog.TRAIL_ORDER.size} Estelas y ${GameCatalog.MISSION_POOL.size} Misiones: Golpeá orbes, vencé a los Cyborgs y ganá ◈ Monedas."
         )
         for ((idx, pair) in items.withIndex()) {
             val card = LinearLayout(ctx).apply {
@@ -1015,19 +999,19 @@ class OverlayController(
         return root
     }
 
-    // ---------- 3. PARTIDA RÁPIDA ----------
+    // ---------- 3. 1 JUGADOR ----------
     private fun buildQuickPlayOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = true)
         val eqSkin = GameCatalog.getSkin(engine.equippedSkinId)
-        root.addView(NeonUi.styledText(ctx, "PARTIDA RÁPIDA", 18f, skin.textColor, bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
+        root.addView(NeonUi.styledText(ctx, "1 JUGADOR", 18f, skin.textColor, bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
 
         val arenaRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(0, NeonUi.dp(ctx, 4f), 0, NeonUi.dp(ctx, 8f))
         }
-        arenaRow.addView(NeonUi.styledText(ctx, "Primero a ${GameConstants.QUICK_WIN_SCORE} · Arena: ${eqSkin.name}", 11f, skin.mutedColor))
-        if (engine.unlockedSkins.size > 1) {
+        arenaRow.addView(NeonUi.styledText(ctx, "Rival Cyborg aleatorio · A ${GameConstants.QUICK_WIN_SCORE} · Arena: ${eqSkin.name}", 11f, skin.mutedColor))
+        if (engine.settings.adminMode || engine.unlockedSkins.size > 1) {
             arenaRow.addView(NeonUi.secondaryButton(ctx, "Cambiar ↻", skin, compact = true, borderColor = skin.accent3) {
                 engine.cycleEquippedUnlockedSkin()
             }.apply {
@@ -1084,7 +1068,7 @@ class OverlayController(
             "Multitáctil · Mitad izq: J1 / Mitad der: J2 · Arena: ${eqSkin.name}",
             11f, skin.mutedColor, gravity = Gravity.CENTER
         ))
-        if (engine.unlockedSkins.size > 1) {
+        if (engine.settings.adminMode || engine.unlockedSkins.size > 1) {
             infoRow.addView(NeonUi.secondaryButton(ctx, "Cambiar ↻", skin, compact = true, borderColor = skin.accent3) {
                 engine.cycleEquippedUnlockedSkin()
             }.apply {
@@ -1106,12 +1090,15 @@ class OverlayController(
     private fun buildSetupSurvivalOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = true)
         val unit = if (engine.survivalBest == 1) "golpe" else "golpes"
-        root.addView(NeonUi.styledText(ctx, "SUPERVIVENCIA", 18f, 0xFFFB923C.toInt(), bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
+        root.addView(NeonUi.styledText(ctx, "SUPERVIVENCIA · VS MACHINE", 18f, 0xFFF59E0B.toInt(), bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
+        root.addView(pillView(skin, "★ ARENA EXCLUSIVA: NÚCLEO MÁQUINA", 0xFFEF4444.toInt(), 0xFFFDE68A.toInt()).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = NeonUi.dp(ctx, 5f)
+        })
         root.addView(NeonUi.styledText(
             ctx,
-            "La IA acelera cada ${GameConstants.SURVIVAL_HITS_PER_LEVEL} golpes · Récord actual: ${engine.survivalBest} $unit",
+            "MACHINE acelera cada ${GameConstants.SURVIVAL_HITS_PER_LEVEL} golpes · Récord actual: ${engine.survivalBest} $unit",
             11f, skin.mutedColor, gravity = Gravity.CENTER
-        ).apply { setPadding(0, NeonUi.dp(ctx, 6f), 0, NeonUi.dp(ctx, 6f)) })
+        ).apply { setPadding(0, NeonUi.dp(ctx, 6f), 0, NeonUi.dp(ctx, 4f)) })
         root.addView(buildOrbsControlRow(skin, GameMode.SURVIVAL))
         root.addView(actionRow(
             NeonUi.primaryButton(ctx, "INICIAR RACHA", skin) { engine.startMatch(GameMode.SURVIVAL) },
@@ -1120,10 +1107,10 @@ class OverlayController(
         return root
     }
 
-    // ---------- 6. GUÍA DE LOS 8 ORBES ----------
+    // ---------- 6. GUÍA DE ORBES ----------
     private fun buildOrbsGuideOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = false)
-        root.addView(buildHeaderBar(skin, "GUÍA DE ORBES", "8 PODERES", onBack = { engine.closeOrbsGuide() }))
+        root.addView(buildHeaderBar(skin, "GUÍA DE ORBES", "${GameCatalog.ORB_TYPES.size} PODERES", onBack = { engine.closeOrbsGuide() }))
         root.addView(NeonUi.styledText(
             ctx,
             "Golpeá un orbe con la pelota para aplicar el efecto al último jugador que la tocó",
@@ -1172,11 +1159,11 @@ class OverlayController(
         return root
     }
 
-    // ---------- 7. MISIONES PROGRESIVAS (6 activas de Básica a Élite + Tandas escalables) ----------
+    // ---------- 7. MISIONES PROGRESIVAS (12 activas de Básica a Mítica · 120 en total + Tandas escalables) ----------
     private fun buildMissionsOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = false)
         val coinsPill = pillView(skin, "${engine.profile.coins} ◈", 0xFFFACC15.toInt(), 0xFFFACC15.toInt())
-        val tierBadge = "TANDA NV. ${engine.daily.tier} · RACHA: ${engine.profile.dailyStreak}d"
+        val tierBadge = "NV.${engine.daily.tier} · ✓${engine.profile.totalMissionsCompleted} · ${GameCatalog.MISSION_POOL.size} POOL · 🔥${engine.profile.dailyStreak}d"
         root.addView(buildHeaderBar(skin, "MISIONES", tierBadge, onBack = { engine.goToMenu() }, extraRight = coinsPill))
 
         val scroll = ScrollView(ctx).apply {
@@ -1187,10 +1174,16 @@ class OverlayController(
             val rankColor = when (m.difficultyRank) {
                 1 -> 0xFF38BDF8.toInt()
                 2 -> 0xFF4ADE80.toInt()
-                3 -> 0xFFFACC15.toInt()
-                4 -> 0xFFFB923C.toInt()
-                5 -> 0xFFF472B6.toInt()
-                else -> 0xFFC084FC.toInt()
+                3 -> 0xFFA3E635.toInt()
+                4 -> 0xFFFACC15.toInt()
+                5 -> 0xFFFB923C.toInt()
+                6 -> 0xFFF97316.toInt()
+                7 -> 0xFFF472B6.toInt()
+                8 -> 0xFFE879F9.toInt()
+                9 -> 0xFFC084FC.toInt()
+                10 -> 0xFF818CF8.toInt()
+                11 -> 0xFFF43F5E.toInt()
+                else -> 0xFFFDE047.toInt()
             }
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1292,7 +1285,7 @@ class OverlayController(
         return root
     }
 
-    // ---------- 8. TIENDA: ARENAS (10) Y ESTELAS (8) ----------
+    // ---------- 8. TIENDA: ARENAS (16) Y ESTELAS (16) ----------
     private fun buildShopOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = false)
         val header = LinearLayout(ctx).apply {
@@ -1322,20 +1315,12 @@ class OverlayController(
         header.addView(tabArenas)
         header.addView(tabTrails)
         header.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-        header.addView(pillView(skin, "${engine.profile.coins} ◈", 0xFFFACC15.toInt(), 0xFFFACC15.toInt()))
-        if (isArenas) {
-            val tourneyToggle = NeonUi.secondaryButton(
-                ctx,
-                if (engine.tournamentUseEquippedSkin) "Torneo: Equipada" else "Torneo: Alternadas",
-                skin, compact = true,
-                borderColor = NeonUi.withAlpha(skin.accent3, 0.6f)
-            ) { engine.toggleTournamentUseEquippedSkin() }.apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    leftMargin = NeonUi.dp(ctx, 6f)
-                }
-            }
-            header.addView(tourneyToggle)
+        if (engine.settings.adminMode) {
+            header.addView(pillView(skin, "★ ADMIN", 0xFFE879F9.toInt(), 0xFFE879F9.toInt()).apply {
+                (layoutParams as LinearLayout.LayoutParams).rightMargin = NeonUi.dp(ctx, 6f)
+            })
         }
+        header.addView(pillView(skin, "${engine.profile.coins} ◈", 0xFFFACC15.toInt(), 0xFFFACC15.toInt()))
         header.addView(NeonUi.secondaryButton(ctx, "VOLVER", skin, compact = true) { engine.goToMenu() }.apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = NeonUi.dp(ctx, 6f)
@@ -1357,18 +1342,20 @@ class OverlayController(
         val cards = if (isArenas) {
             GameCatalog.SKIN_ORDER.map { id ->
                 val s = GameCatalog.getSkin(id)
-                val unlocked = engine.unlockedSkins.contains(id)
+                val owned = engine.unlockedSkins.contains(id)
+                val accessible = engine.hasSkinAccess(id)
                 val equipped = engine.equippedSkinId == id
-                val canBuy = !unlocked && s.price > 0 && engine.profile.coins >= s.price
+                val canBuy = !accessible && s.price > 0 && engine.profile.coins >= s.price
                 val tagText = when {
                     equipped -> "EQUIPADA"
-                    unlocked -> "EQUIPAR"
-                    s.price > 0 -> "${s.price} ◈"
-                    else -> "TORNEO"
+                    owned -> "EQUIPAR"
+                    accessible -> "ADMIN"
+                    else -> "${s.price} ◈"
                 }
                 val tagColor = when {
                     equipped -> skin.accent1
-                    unlocked -> 0xFF4ADE80.toInt()
+                    owned -> 0xFF4ADE80.toInt()
+                    accessible -> 0xFFE879F9.toInt()
                     canBuy -> 0xFFFACC15.toInt()
                     else -> skin.mutedColor
                 }
@@ -1376,27 +1363,30 @@ class OverlayController(
                     skin = skin,
                     preview = ShopPreviewView(ctx, s.previewStart, s.previewMid, s.previewEnd, s.playerColor, s.ballColor, s.aiColor, s.pixelated),
                     name = s.name,
-                    desc = if (unlocked) s.styleDesc else s.unlockHint,
+                    desc = if (accessible) s.styleDesc else s.unlockHint,
                     tagText = tagText,
                     tagColor = tagColor,
-                    highlighted = equipped || canBuy,
-                    locked = !unlocked && !canBuy
+                    highlighted = equipped || canBuy || (accessible && !owned),
+                    locked = !accessible && !canBuy
                 ) { engine.buyOrEquipSkin(id) }
             }
         } else {
             GameCatalog.TRAIL_ORDER.map { id ->
                 val tr = GameCatalog.TRAILS.getValue(id)
-                val unlocked = engine.unlockedTrails.contains(id)
+                val owned = engine.unlockedTrails.contains(id)
+                val accessible = engine.hasTrailAccess(id)
                 val equipped = engine.equippedTrailId == id
-                val canBuy = !unlocked && engine.profile.coins >= tr.price
+                val canBuy = !accessible && engine.profile.coins >= tr.price
                 val tagText = when {
                     equipped -> "EQUIPADA"
-                    unlocked -> "EQUIPAR"
+                    owned -> "EQUIPAR"
+                    accessible -> "ADMIN"
                     else -> "${tr.price} ◈"
                 }
                 val tagColor = when {
                     equipped -> skin.accent1
-                    unlocked -> 0xFF4ADE80.toInt()
+                    owned -> 0xFF4ADE80.toInt()
+                    accessible -> 0xFFE879F9.toInt()
                     canBuy -> 0xFFFACC15.toInt()
                     else -> skin.mutedColor
                 }
@@ -1407,8 +1397,8 @@ class OverlayController(
                     desc = tr.desc,
                     tagText = tagText,
                     tagColor = tagColor,
-                    highlighted = equipped || canBuy,
-                    locked = !unlocked && !canBuy
+                    highlighted = equipped || canBuy || (accessible && !owned),
+                    locked = !accessible && !canBuy
                 ) { engine.buyOrEquipTrail(id) }
             }
         }
@@ -1476,7 +1466,7 @@ class OverlayController(
             }
         }
         val stats = listOf(
-            "TORNEOS" to engine.records.tournamentsWon.toString(),
+            "VICTORIAS" to engine.records.totalWins.toString(),
             "MEJOR RACHA" to engine.records.bestWinStreak.toString(),
             "MÁX. PELOTEO" to engine.records.maxRally.toString(),
             "SÚPER GOLPES" to engine.records.totalSuperShots.toString()
@@ -1514,12 +1504,14 @@ class OverlayController(
                 t.metric == "skinsCount" -> "${engine.unlockedSkins.size}/${t.target}"
                 t.metric == "survivalBest" -> "${min(engine.survivalBest, t.target)}/${t.target}"
                 t.metric == "playerLevel" -> "${min(engine.profile.level, t.target)}/${t.target}"
-                t.metric == "tournamentsWon" -> "${min(engine.records.tournamentsWon, t.target)}/${t.target}"
+                t.metric == "totalWins" -> "${min(engine.records.totalWins, t.target)}/${t.target}"
+                t.metric == "totalHardWins" -> "${min(engine.records.totalHardWins, t.target)}/${t.target}"
                 t.metric == "bestWinStreak" -> "${min(engine.records.bestWinStreak, t.target)}/${t.target}"
                 t.metric == "totalSuperShots" -> "${min(engine.records.totalSuperShots, t.target)}/${t.target}"
                 t.metric == "maxRally" -> "${min(engine.records.maxRally, t.target)}/${t.target}"
                 t.metric == "totalOrbs" -> "${min(engine.records.totalOrbs, t.target)}/${t.target}"
                 t.metric == "totalSmashes" -> "${min(engine.records.totalSmashes, t.target)}/${t.target}"
+                t.metric == "totalMissions" -> "${min(engine.profile.totalMissionsCompleted, t.target)}/${t.target}"
                 else -> "BLOQUEADO"
             }
             val card = LinearLayout(ctx).apply {
@@ -1576,34 +1568,45 @@ class OverlayController(
     // ---------- 10. AJUSTES Y PRIVACIDAD ----------
     private fun buildSettingsOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = false)
-        root.addView(buildHeaderBar(skin, "AJUSTES", "Beta 3.0.0", onBack = { engine.goToMenu() }))
+        root.addView(buildHeaderBar(skin, "AJUSTES", "Beta 4.0.0", onBack = { engine.goToMenu() }))
 
+        val adminOn = engine.settings.adminMode
         val rows = listOf(
             Triple("Música procedural", if (!engine.settings.musicMuted) "ON" else "OFF", !engine.settings.musicMuted) to { engine.toggleMusicMute() },
             Triple("Efectos de sonido (SFX)", if (!engine.settings.sfxMuted) "ON" else "OFF", !engine.settings.sfxMuted) to { engine.toggleSfxMute() },
             Triple("Vibración háptica", if (engine.settings.haptics) "ON" else "OFF", engine.settings.haptics) to { engine.toggleHaptics() },
-            Triple("Guía de los 8 Orbes", "VER !", true) to { engine.openOrbsGuide(GameState.SETTINGS) }
+            Triple("Guía de los ${GameCatalog.ORB_TYPES.size} Orbes", "VER !", true) to { engine.openOrbsGuide(GameState.SETTINGS) },
+            Triple("Modo ADMIN (Skins y Estelas)", if (adminOn) "ON ★" else "OFF", adminOn) to { engine.toggleAdminMode() },
+            Triple("Tutorial rápido", "VER", true) to { engine.openOnboarding() }
         )
 
-        val grid = buildTwoColumnGrid(rows.map { (info, action) ->
+        val grid = buildTwoColumnGrid(rows.mapIndexed { idx, (info, action) ->
             val (label, valText, on) = info
+            val isAdminCard = idx == 4
+            val borderCol = when {
+                isAdminCard && adminOn -> 0xFFE879F9.toInt()
+                isAdminCard -> NeonUi.withAlpha(0xFFE879F9.toInt(), 0.5f)
+                else -> NeonUi.withAlpha(skin.accent1, 0.45f)
+            }
+            val pillCol = if (isAdminCard && adminOn) 0xFFE879F9.toInt() else if (on) skin.accent1 else skin.mutedColor
+            val pillTxt = if (isAdminCard && adminOn) 0xFFF5D0FE.toInt() else if (on) skin.accent1Bright else skin.mutedColor
             LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = NeonUi.roundedBg(
                     skin.cardBgColor,
-                    NeonUi.withAlpha(skin.accent1, 0.45f),
-                    NeonUi.dp(ctx, 1.2f),
+                    borderCol,
+                    NeonUi.dp(ctx, if (isAdminCard && adminOn) 1.5f else 1.2f),
                     NeonUi.dp(ctx, if (skin.pixelated) 4f else 10f).toFloat()
                 )
                 val pH = NeonUi.dp(ctx, 11f); val pV = NeonUi.dp(ctx, 8f)
                 setPadding(pH, pV, pH, pV)
                 isClickable = true; isFocusable = true
                 setOnClickListener { action() }
-                addView(NeonUi.styledText(ctx, label, 11f, skin.textColor, bold = true).apply {
+                addView(NeonUi.styledText(ctx, label, 10.5f, if (isAdminCard && adminOn) 0xFFF5D0FE.toInt() else skin.textColor, bold = true).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                addView(pillView(skin, valText, if (on) skin.accent1 else skin.mutedColor, if (on) skin.accent1Bright else skin.mutedColor))
+                addView(pillView(skin, valText, pillCol, pillTxt))
             }
         })
         root.addView(grid)
@@ -1625,7 +1628,6 @@ class OverlayController(
 
         val resetLabel = if (engine.resetConfirmArmed) "¿SEGURO? TOCÁ DE NUEVO" else "BORRAR PROGRESO"
         root.addView(actionRow(
-            NeonUi.secondaryButton(ctx, "VER TUTORIAL", skin, compact = true) { engine.openOnboarding() },
             NeonUi.secondaryButton(ctx, resetLabel, skin, compact = true, borderColor = 0xFFEF4444.toInt(), textColor = 0xFFFCA5A5.toInt()) {
                 engine.tapResetProgress()
             }
@@ -1633,97 +1635,14 @@ class OverlayController(
         return root
     }
 
-    // ---------- 11. PANTALLA INTERMEDIA DE TORNEO ----------
-    private fun buildIntermissionOverlay(skin: SkinTheme): View {
-        val root = overlayPanel(skin, centerContent = true)
-        val info = engine.lastIntermissionInfo ?: return root
-
-        // Stepper de 4 rondas
-        val stepper = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = NeonUi.dp(ctx, 6f)
-            }
-        }
-        for (r in GameCatalog.TOURNAMENT_ROUNDS) {
-            val done = engine.tournament.completedRounds[r.index]
-            val current = r.index == engine.tournament.currentRound
-            val prefix = if (done) "✓" else "${r.index + 1}."
-            val border = when {
-                done -> 0xFF22C55E.toInt()
-                current -> skin.accent1
-                else -> NeonUi.withAlpha(skin.mutedColor, 0.35f)
-            }
-            val txt = when {
-                done -> 0xFF4ADE80.toInt()
-                current -> skin.accent1Bright
-                else -> skin.mutedColor
-            }
-            stepper.addView(pillView(skin, "$prefix ${r.shortName}", border, txt).apply {
-                if (r.index > 0) (layoutParams as LinearLayout.LayoutParams).leftMargin = NeonUi.dp(ctx, 5f)
-            })
-        }
-        root.addView(stepper)
-
-        root.addView(NeonUi.styledText(
-            ctx, info.heading, 17f,
-            if (info.isVictory) 0xFF4ADE80.toInt() else skin.textColor,
-            bold = true, mono = skin.pixelated, gravity = Gravity.CENTER
-        ))
-
-        if (info.unlockBannerText != null) {
-            root.addView(pillView(skin, info.unlockBannerText, 0xFFFACC15.toInt(), 0xFFFEF08A.toInt()).apply {
-                (layoutParams as LinearLayout.LayoutParams).topMargin = NeonUi.dp(ctx, 5f)
-            })
-        }
-
-        val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = NeonUi.roundedBg(
-                skin.cardBgColor,
-                NeonUi.withAlpha(skin.accent1, 0.5f),
-                NeonUi.dp(ctx, 1.2f),
-                NeonUi.dp(ctx, if (skin.pixelated) 4f else 11f).toFloat()
-            )
-            val pH = NeonUi.dp(ctx, 16f); val pV = NeonUi.dp(ctx, 8f)
-            setPadding(pH, pV, pH, pV)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = NeonUi.dp(ctx, 6f)
-            }
-        }
-        val topCard = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        topCard.addView(pillView(skin, info.stageBadge, skin.accent1, skin.accent1Bright))
-        topCard.addView(NeonUi.styledText(ctx, "  ${info.arenaName}", 12.5f, skin.textColor, bold = true))
-        card.addView(topCard)
-        card.addView(NeonUi.styledText(ctx, info.rivalDesc, 10f, skin.mutedColor, gravity = Gravity.CENTER).apply {
-            setPadding(0, NeonUi.dp(ctx, 4f), 0, 0)
-        })
-        root.addView(card)
-
-        root.addView(buildOrbsControlRow(skin, GameMode.TOURNAMENT))
-
-        val btns = mutableListOf<View>(
-            NeonUi.primaryButton(ctx, info.playBtnText, skin) { engine.startMatch(GameMode.TOURNAMENT) }
-        )
-        if (info.showResetBtn) {
-            btns.add(NeonUi.secondaryButton(ctx, "REINICIAR TORNEO", skin, compact = true) { engine.startNewTournament() })
-        }
-        btns.add(NeonUi.secondaryButton(ctx, "MENÚ", skin, compact = true) { engine.goToMenu() })
-        root.addView(actionRow(*btns.toTypedArray()))
-        return root
-    }
-
-    // ---------- 12. PAUSA ----------
+    // ---------- 11. PAUSA ----------
     private fun buildPauseOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = true)
         root.addView(NeonUi.styledText(ctx, "PAUSA", 22f, skin.textColor, bold = true, mono = skin.pixelated, gravity = Gravity.CENTER))
-        val sub = if (engine.mode == GameMode.TOURNAMENT) {
-            val r = GameCatalog.TOURNAMENT_ROUNDS[engine.tournament.currentRound.coerceIn(0, 3)]
-            "Torneo · Ronda ${r.index + 1}/4 (${r.stageName}) · ${skin.arenaTitle}"
-        } else {
-            "Tocá CONTINUAR para volver a la partida"
+        val sub = when (engine.mode) {
+            GameMode.SURVIVAL -> "Supervivencia vs MACHINE (Nv. ${engine.survivalLevel}) · Núcleo Máquina"
+            GameMode.VS_AI -> "1 Jugador vs ${engine.currentRivalName} (${engine.difficulty.label})"
+            GameMode.TWO_P -> "2 Jugadores · Tocá CONTINUAR para volver a la partida"
         }
         root.addView(NeonUi.styledText(ctx, sub, 11f, skin.mutedColor, gravity = Gravity.CENTER).apply {
             setPadding(0, NeonUi.dp(ctx, 6f), 0, NeonUi.dp(ctx, 14f))
@@ -1736,7 +1655,7 @@ class OverlayController(
         return root
     }
 
-    // ---------- 13. FIN DE PARTIDA ----------
+    // ---------- 12. FIN DE PARTIDA ----------
     private fun buildGameOverOverlay(skin: SkinTheme): View {
         val root = overlayPanel(skin, centerContent = true)
         val info = engine.lastGameOverInfo ?: return root
@@ -1767,16 +1686,10 @@ class OverlayController(
         }
 
         val btns = mutableListOf<View>(
-            NeonUi.primaryButton(ctx, info.primaryBtnText, skin) {
-                if (engine.mode == GameMode.TOURNAMENT && engine.tournamentChampionRun) engine.startNewTournament()
-                else engine.startMatch()
-            }
+            NeonUi.primaryButton(ctx, info.primaryBtnText, skin) { engine.startMatch() }
         )
         if (info.extraBtnText != null) {
-            btns.add(NeonUi.secondaryButton(ctx, info.extraBtnText, skin, compact = true) {
-                if (engine.mode == GameMode.TOURNAMENT && engine.tournamentChampionRun) engine.openSkinsMenu()
-                else engine.startNewTournament()
-            })
+            btns.add(NeonUi.secondaryButton(ctx, info.extraBtnText, skin, compact = true) { engine.openSkinsMenu() })
         }
         btns.add(NeonUi.secondaryButton(ctx, "MENÚ", skin, compact = true) { engine.goToMenu() })
         root.addView(actionRow(*btns.toTypedArray()))

@@ -15,7 +15,7 @@ import kotlin.math.*
  * Motor de audio 100% nativo en Kotlin sobre android.media.AudioTrack (PCM 16-bit mono 22050 Hz).
  * - Cero archivos MP3/OGG externos, cero fugas de memoria y cero GC en el bucle de mezcla.
  * - Mezclador en tiempo real con 16 voces de SFX + secuenciador de 2 voces (melodía + bajo con filtro pasa-bajos)
- *   para las 10 pistas procedurales de las 10 arenas.
+ *   para las 17 pistas procedurales (16 arenas + Núcleo Máquina exclusivo de Supervivencia).
  */
 class ProceduralAudioEngine {
 

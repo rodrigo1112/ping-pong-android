@@ -23,17 +23,6 @@ data class GameOverInfo(
     val extraBtnText: String?
 )
 
-data class IntermissionInfo(
-    val heading: String,
-    val isVictory: Boolean,
-    val unlockBannerText: String?,
-    val stageBadge: String,
-    val arenaName: String,
-    val rivalDesc: String,
-    val playBtnText: String,
-    val showResetBtn: Boolean
-)
-
 interface EngineCallbacks {
     fun onPlaySfx(event: SfxEvent, param: Float = 0f)
     fun onSyncMusic(shouldPlay: Boolean, trackId: String)
@@ -96,6 +85,9 @@ class BallState {
     var isFurious: Boolean = false
     var curve: Float = 0f
     var emberTimer: Float = 0f
+    var ghostTimer: Float = 0f
+    var zigzagTimer: Float = 0f
+    var zigzagPhase: Float = 0f
     var lastHitBy: Int = 0 // 0=none, 1=player, 2=ai
 }
 
@@ -175,19 +167,17 @@ class PongEngine(
     val settings: AppSettings = storage.loadSettings()
     val unlockedSkins: MutableSet<String> = storage.loadUnlockedSkins()
     val unlockedTrails: MutableSet<String> = storage.loadUnlockedTrails()
-    val tournament: TournamentProgress = storage.loadTournament()
-    val records: PlayerRecords = storage.loadRecords(tournament.tournamentsWon)
+    val records: PlayerRecords = storage.loadRecords()
     val unlockedTrophies: MutableSet<String> = storage.loadUnlockedTrophies()
     val profile: PlayerProfile = storage.loadProfile()
     var daily: DailyState = loadOrGenerateDaily()
 
     var equippedSkinId: String = storage.loadEquippedSkin().let {
-        if (unlockedSkins.contains(it)) it else "neon"
+        if (settings.adminMode || unlockedSkins.contains(it)) it else "neon"
     }
     var equippedTrailId: String = storage.loadEquippedTrail().let {
-        if (unlockedTrails.contains(it)) it else "classic"
+        if (settings.adminMode || unlockedTrails.contains(it)) it else "classic"
     }
-    var tournamentUseEquippedSkin: Boolean = storage.loadTournamentUseEquippedSkin()
     var activeSkinId: String = equippedSkinId
     var activeSkin: SkinTheme = GameCatalog.getSkin(activeSkinId)
 
@@ -198,10 +188,10 @@ class PongEngine(
     // Live match state
     var state: GameState = GameState.MENU
     var pausedFrom: GameState? = null
-    var mode: GameMode = GameMode.TOURNAMENT
+    var mode: GameMode = GameMode.VS_AI
     var scorePlayer: Int = 0
     var scoreAi: Int = 0
-    var winScore: Int = GameConstants.TOURNAMENT_WIN_SCORE
+    var winScore: Int = GameConstants.QUICK_WIN_SCORE
     var survivalHits: Int = 0
     var survivalLevel: Int = 1
     var survivalNewRecord: Boolean = false
@@ -213,8 +203,7 @@ class PongEngine(
     var hitStop: Float = 0f
     var matchCoins: Int = 0
     var matchXp: Int = 0
-    var lastUnlockedSkinId: String? = null
-    var tournamentChampionRun: Boolean = false
+    var currentRivalName: String = GameCatalog.CYBORG_RIVALS[0]
 
     // UI metadata
     var shopTab: String = "arenas"
@@ -222,7 +211,6 @@ class PongEngine(
     var orbsGuideReturnState: GameState = GameState.MENU
     var resetConfirmArmed: Boolean = false
     var lastGameOverInfo: GameOverInfo? = null
-    var lastIntermissionInfo: IntermissionInfo? = null
     private var lastBackPressMs: Long = -9999L
     private var appInBackground: Boolean = false
 
@@ -259,6 +247,7 @@ class PongEngine(
 
     fun init() {
         synchronized(stateLock) {
+            currentRivalName = pickRandomCyborgRival()
             checkTrophies(notify = false)
             applySkin(equippedSkinId)
             resetPaddles()
@@ -333,11 +322,42 @@ class PongEngine(
         }
     }
 
-    fun toggleTournamentUseEquippedSkin() {
+    fun hasSkinAccess(skinId: String): Boolean {
+        val skin = GameCatalog.SKINS[skinId] ?: return false
+        if (skin.exclusive) return false
+        return settings.adminMode || unlockedSkins.contains(skinId)
+    }
+
+    fun hasTrailAccess(trailId: String): Boolean {
+        if (!GameCatalog.TRAILS.containsKey(trailId)) return false
+        return settings.adminMode || unlockedTrails.contains(trailId)
+    }
+
+    fun toggleAdminMode() {
         synchronized(stateLock) {
-            tournamentUseEquippedSkin = !tournamentUseEquippedSkin
-            storage.saveTournamentUseEquippedSkin(tournamentUseEquippedSkin)
-            callbacks.onPlaySfx(SfxEvent.CLICK)
+            settings.adminMode = !settings.adminMode
+            storage.saveSettings(settings)
+            if (settings.adminMode) {
+                callbacks.onPlaySfx(SfxEvent.UNLOCK)
+                callbacks.onToast(
+                    "MODO ADMIN ACTIVADO",
+                    "Acceso total a las ${GameCatalog.SKIN_ORDER.size} Arenas y ${GameCatalog.TRAIL_ORDER.size} Estelas",
+                    "★",
+                    2800L
+                )
+            } else {
+                if (!unlockedSkins.contains(equippedSkinId)) {
+                    equippedSkinId = "neon"
+                    storage.saveEquippedSkin("neon")
+                    if (mode != GameMode.SURVIVAL) applySkin("neon")
+                }
+                if (!unlockedTrails.contains(equippedTrailId)) {
+                    equippedTrailId = "classic"
+                    storage.saveEquippedTrail("classic")
+                }
+                callbacks.onPlaySfx(SfxEvent.CLICK)
+                callbacks.onToast("MODO ADMIN DESACTIVADO", "Volviste a tus ítems desbloqueados", "↺", 2400L)
+            }
             callbacks.onUiChanged()
         }
     }
@@ -372,6 +392,7 @@ class PongEngine(
         synchronized(stateLock) {
             mode = GameMode.VS_AI
             state = GameState.QUICKPLAY
+            currentRivalName = pickRandomCyborgRival()
             applySkin(equippedSkinId)
             callbacks.onPlaySfx(SfxEvent.CLICK)
             syncLoopAndMusic()
@@ -384,6 +405,7 @@ class PongEngine(
         synchronized(stateLock) {
             mode = GameMode.TWO_P
             state = GameState.SETUP_2P
+            currentRivalName = "J2"
             applySkin(equippedSkinId)
             callbacks.onPlaySfx(SfxEvent.CLICK)
             syncLoopAndMusic()
@@ -396,7 +418,8 @@ class PongEngine(
         synchronized(stateLock) {
             mode = GameMode.SURVIVAL
             state = GameState.SETUP_SURVIVAL
-            applySkin(equippedSkinId)
+            currentRivalName = GameCatalog.SURVIVAL_RIVAL_NAME
+            applySkin(GameCatalog.SURVIVAL_SKIN_ID)
             callbacks.onPlaySfx(SfxEvent.CLICK)
             syncLoopAndMusic()
             callbacks.onUiChanged()
@@ -419,7 +442,6 @@ class PongEngine(
         synchronized(stateLock) {
             callbacks.onPlaySfx(SfxEvent.CLICK)
             when (orbsGuideReturnState) {
-                GameState.INTERMISSION -> openTournamentIntermissionInternal(false, null)
                 GameState.QUICKPLAY -> {
                     mode = GameMode.VS_AI; state = GameState.QUICKPLAY; applySkin(equippedSkinId)
                     syncLoopAndMusic(); callbacks.onUiChanged(); callbacks.onStaticRenderNeeded()
@@ -429,7 +451,9 @@ class PongEngine(
                     syncLoopAndMusic(); callbacks.onUiChanged(); callbacks.onStaticRenderNeeded()
                 }
                 GameState.SETUP_SURVIVAL -> {
-                    mode = GameMode.SURVIVAL; state = GameState.SETUP_SURVIVAL; applySkin(equippedSkinId)
+                    mode = GameMode.SURVIVAL; state = GameState.SETUP_SURVIVAL
+                    currentRivalName = GameCatalog.SURVIVAL_RIVAL_NAME
+                    applySkin(GameCatalog.SURVIVAL_SKIN_ID)
                     syncLoopAndMusic(); callbacks.onUiChanged(); callbacks.onStaticRenderNeeded()
                 }
                 GameState.SETTINGS -> {
@@ -487,61 +511,6 @@ class PongEngine(
         }
     }
 
-    fun openTournamentIntermission(fromVictory: Boolean = false, newlyUnlockedSkinId: String? = null) {
-        synchronized(stateLock) {
-            callbacks.onPlaySfx(SfxEvent.CLICK)
-            openTournamentIntermissionInternal(fromVictory, newlyUnlockedSkinId)
-        }
-    }
-
-    private fun openTournamentIntermissionInternal(fromVictory: Boolean, newlyUnlockedSkinId: String?) {
-        mode = GameMode.TOURNAMENT
-        state = GameState.INTERMISSION
-        clearActiveTouches(); clearCallouts(); clearParticles(); clearRings()
-        resetPaddles(); resetBall(false)
-
-        val round = GameCatalog.TOURNAMENT_ROUNDS[tournament.currentRound.coerceIn(0, 3)]
-        val arenaSkinId = getTournamentRoundSkin(tournament.currentRound)
-        applySkin(arenaSkinId)
-
-        val heading = if (fromVictory) "¡RONDA ${round.index} SUPERADA!" else round.stageName
-        val playText = when {
-            fromVictory -> "SIGUIENTE RONDA"
-            round.index > 0 -> "CONTINUAR RONDA"
-            else -> "COMENZAR TORNEO"
-        }
-        val unlockBanner = if (newlyUnlockedSkinId != null && GameCatalog.SKINS.containsKey(newlyUnlockedSkinId)) {
-            "★ SKIN DESBLOQUEADA: ${GameCatalog.getSkin(newlyUnlockedSkinId).name.uppercase()}"
-        } else null
-
-        lastIntermissionInfo = IntermissionInfo(
-            heading = heading,
-            isVictory = fromVictory,
-            unlockBannerText = unlockBanner,
-            stageBadge = "RONDA ${round.index + 1} / ${GameCatalog.TOURNAMENT_ROUNDS.size} · ${round.stageName}",
-            arenaName = GameCatalog.getSkin(arenaSkinId).arenaTitle,
-            rivalDesc = "Rival: ${round.rivalName} · ${round.aiStyle} · Primero a ${GameConstants.TOURNAMENT_WIN_SCORE}",
-            playBtnText = playText,
-            showResetBtn = tournament.currentRound > 0
-        )
-
-        syncLoopAndMusic()
-        callbacks.onScoreChanged(null)
-        callbacks.onPowerBarsChanged()
-        callbacks.onUiChanged()
-        callbacks.onStaticRenderNeeded()
-    }
-
-    fun startNewTournament() {
-        synchronized(stateLock) {
-            tournament.currentRound = 0
-            for (i in tournament.completedRounds.indices) tournament.completedRounds[i] = false
-            storage.saveTournament(tournament)
-            callbacks.onPlaySfx(SfxEvent.CLICK)
-            openTournamentIntermissionInternal(false, null)
-        }
-    }
-
     fun goToMenu() {
         synchronized(stateLock) {
             callbacks.onPlaySfx(SfxEvent.CLICK)
@@ -552,7 +521,7 @@ class PongEngine(
     private fun goToMenuInternal() {
         if (mode == GameMode.SURVIVAL) commitSurvivalRecord()
         state = GameState.MENU
-        mode = GameMode.TOURNAMENT
+        mode = GameMode.VS_AI
         scorePlayer = 0; scoreAi = 0
         survivalHits = 0; survivalLevel = 1; survivalNewRecord = false
         clearActiveTouches(); clearParticles(); clearCallouts(); clearRings()
@@ -571,14 +540,21 @@ class PongEngine(
             scorePlayer = 0; scoreAi = 0
             survivalHits = 0; survivalLevel = 1; survivalNewRecord = false
             matchCoins = 0; matchXp = 0
-            lastUnlockedSkinId = null; tournamentChampionRun = false
+            winScore = GameConstants.QUICK_WIN_SCORE
 
-            if (mode == GameMode.TOURNAMENT) {
-                winScore = GameConstants.TOURNAMENT_WIN_SCORE
-                applySkin(getTournamentRoundSkin(tournament.currentRound))
-            } else {
-                winScore = GameConstants.QUICK_WIN_SCORE
-                applySkin(equippedSkinId)
+            when (mode) {
+                GameMode.SURVIVAL -> {
+                    currentRivalName = GameCatalog.SURVIVAL_RIVAL_NAME
+                    applySkin(GameCatalog.SURVIVAL_SKIN_ID)
+                }
+                GameMode.VS_AI -> {
+                    currentRivalName = pickRandomCyborgRival()
+                    applySkin(equippedSkinId)
+                }
+                GameMode.TWO_P -> {
+                    currentRivalName = "J2"
+                    applySkin(equippedSkinId)
+                }
             }
 
             clearParticles(); clearCallouts(); clearRings()
@@ -673,15 +649,12 @@ class PongEngine(
             unlockedSkins.clear(); unlockedSkins.add("neon")
             unlockedTrails.clear(); unlockedTrails.add("classic")
             unlockedTrophies.clear()
-            equippedSkinId = "neon"; equippedTrailId = "classic"; tournamentUseEquippedSkin = false
-            tournament.currentRound = 0
-            for (i in tournament.completedRounds.indices) tournament.completedRounds[i] = false
-            tournament.tournamentsWon = 0
-            records.tournamentsWon = 0; records.currentWinStreak = 0; records.bestWinStreak = 0
+            equippedSkinId = "neon"; equippedTrailId = "classic"
+            records.totalWins = 0; records.totalHardWins = 0; records.currentWinStreak = 0; records.bestWinStreak = 0
             records.maxRally = 0; records.totalSuperShots = 0; records.totalSmashes = 0; records.totalOrbs = 0
-            profile.coins = 0; profile.xp = 0; profile.level = 1; profile.dailyStreak = 0; profile.lastCompletedDay = ""; profile.missionTier = 1
+            profile.coins = 0; profile.xp = 0; profile.level = 1; profile.dailyStreak = 0; profile.lastCompletedDay = ""; profile.missionTier = 1; profile.totalMissionsCompleted = 0
             settings.haptics = true
-            settings.powerUpsByMode[GameMode.TOURNAMENT] = true
+            settings.adminMode = false
             settings.powerUpsByMode[GameMode.VS_AI] = true
             settings.powerUpsByMode[GameMode.TWO_P] = true
             settings.powerUpsByMode[GameMode.SURVIVAL] = false
@@ -699,7 +672,7 @@ class PongEngine(
     // ==========================================================
     fun cycleEquippedUnlockedSkin(): Boolean {
         synchronized(stateLock) {
-            val unlockedOrdered = GameCatalog.SKIN_ORDER.filter { unlockedSkins.contains(it) }
+            val unlockedOrdered = GameCatalog.SKIN_ORDER.filter { hasSkinAccess(it) }
             if (unlockedOrdered.size <= 1) {
                 callbacks.onPlaySfx(SfxEvent.WALL)
                 return false
@@ -718,7 +691,11 @@ class PongEngine(
     fun buyOrEquipSkin(skinId: String): Boolean {
         synchronized(stateLock) {
             val skin = GameCatalog.SKINS[skinId] ?: return false
-            if (unlockedSkins.contains(skinId)) {
+            if (skin.exclusive) {
+                callbacks.onPlaySfx(SfxEvent.WALL)
+                return false
+            }
+            if (hasSkinAccess(skinId)) {
                 equippedSkinId = skinId
                 storage.saveEquippedSkin(skinId)
                 applySkin(skinId)
@@ -746,7 +723,7 @@ class PongEngine(
     fun buyOrEquipTrail(trailId: String): Boolean {
         synchronized(stateLock) {
             val tr = GameCatalog.TRAILS[trailId] ?: return false
-            if (unlockedTrails.contains(trailId)) {
+            if (hasTrailAccess(trailId)) {
                 equippedTrailId = trailId
                 storage.saveEquippedTrail(trailId)
                 callbacks.onPlaySfx(SfxEvent.CLICK)
@@ -771,7 +748,8 @@ class PongEngine(
     }
 
     private fun unlockSkinInternal(skinId: String?): Boolean {
-        if (skinId == null || !GameCatalog.SKINS.containsKey(skinId) || unlockedSkins.contains(skinId)) return false
+        val skin = if (skinId != null) GameCatalog.SKINS[skinId] else null
+        if (skinId == null || skin == null || skin.exclusive || unlockedSkins.contains(skinId)) return false
         unlockedSkins.add(skinId)
         storage.saveUnlockedSkins(unlockedSkins)
         checkTrophies(notify = true)
@@ -786,12 +764,7 @@ class PongEngine(
         if (!shouldRunLoop()) callbacks.onStaticRenderNeeded()
     }
 
-    fun getTournamentRoundSkin(roundIdx: Int): String {
-        if (tournamentUseEquippedSkin && unlockedSkins.contains(equippedSkinId)) return equippedSkinId
-        return GameCatalog.TOURNAMENT_ROUNDS[roundIdx.coerceIn(0, GameCatalog.TOURNAMENT_ROUNDS.lastIndex)].skinId
-    }
-
-    fun getDailyChestReward(): Int = min(210, 90 + profile.dailyStreak * 15 + (daily.tier - 1) * 10)
+    fun getDailyChestReward(): Int = min(340, 160 + profile.dailyStreak * 20 + (daily.tier - 1) * 15)
 
     fun claimDailyBonus(): Boolean {
         synchronized(stateLock) {
@@ -829,7 +802,7 @@ class PongEngine(
             daily = generateDailyMissions(getTodayKey(), tier = profile.missionTier, wave = nextWave)
             storage.saveDaily(daily)
             callbacks.onPlaySfx(SfxEvent.CLICK)
-            callbacks.onToast("NUEVA TANDA NV. ${daily.tier}", "6 misiones más exigentes activas", "★", 2500L)
+            callbacks.onToast("NUEVA TANDA NV. ${daily.tier}", "${GameConstants.DAILY_MISSION_COUNT} misiones más exigentes activas", "★", 2500L)
             callbacks.onUiChanged()
             return true
         }
@@ -877,7 +850,9 @@ class PongEngine(
             }
             if (m.progress >= m.target) {
                 m.done = true
+                profile.totalMissionsCompleted += 1
                 grantRewards(m.reward, 25, trackMatch = false)
+                checkTrophies(notify = true)
                 callbacks.onPlaySfx(SfxEvent.UNLOCK)
                 callbacks.onToast("MISIÓN COMPLETADA", "${m.title} (+${m.reward} ◈)", "✓", 2600L)
             }
@@ -899,29 +874,36 @@ class PongEngine(
     }
 
     private fun checkTrophies(notify: Boolean, cleanSheet: Boolean = false, dailyComplete: Boolean = false) {
-        if (records.tournamentsWon >= 1) unlockTrophy("first_champion", notify)
+        if (records.totalWins >= 15) unlockTrophy("cyborg_slayer", notify)
         if (cleanSheet) unlockTrophy("clean_sheet", notify)
         if (records.bestWinStreak >= 5) unlockTrophy("unstoppable", notify)
         if (records.totalSuperShots >= 10) unlockTrophy("total_fury", notify)
-        if (records.tournamentsWon >= 3) unlockTrophy("ping_pong_legend", notify)
+        if (records.totalHardWins >= 10) unlockTrophy("hard_legend", notify)
         if (records.maxRally >= 20) unlockTrophy("rally_master", notify)
         if (records.totalOrbs >= 25) unlockTrophy("orb_hunter", notify)
+        if (records.totalOrbs >= 75) unlockTrophy("orb_master", notify)
         if (records.totalSmashes >= 50) unlockTrophy("smash_king", notify)
         if (survivalBest >= 25) unlockTrophy("survivor_pro", notify)
         if (profile.level >= 10) unlockTrophy("high_rank", notify)
         if (unlockedSkins.size >= GameCatalog.SKIN_ORDER.size) unlockTrophy("collector", notify)
         if (dailyComplete || daily.bonusClaimed) unlockTrophy("daily_hero", notify)
+        if (profile.totalMissionsCompleted >= 25) unlockTrophy("mission_master", notify)
     }
 
     private fun recordOnePlayerMatchOutcome(playerWon: Boolean, opponentScore: Int) {
         advanceDailyMission("matches", 1)
         if (playerWon) {
+            records.totalWins += 1
+            if (mode == GameMode.VS_AI && difficulty == Difficulty.HARD) records.totalHardWins += 1
             records.currentWinStreak += 1
             if (records.currentWinStreak > records.bestWinStreak) {
                 records.bestWinStreak = records.currentWinStreak
             }
             storage.saveRecords(records)
             advanceDailyMission("wins", 1)
+            advanceDailyMission("cyborgDefeat", 1)
+            advanceDailyMission("winStreak", records.currentWinStreak)
+            if (mode == GameMode.VS_AI && difficulty == Difficulty.HARD) advanceDailyMission("hardWin", 1)
             if (opponentScore == 0) advanceDailyMission("cleanWin", 1)
             grantRewards(12, 25, trackMatch = true)
             checkTrophies(notify = true, cleanSheet = opponentScore == 0)
@@ -1088,7 +1070,8 @@ class PongEngine(
         }
         ball.baseSpeed = startSpeed
         ball.speed = startSpeed
-        ball.isSmash = false; ball.isFurious = false; ball.curve = 0f; ball.emberTimer = 0f; ball.lastHitBy = 0
+        ball.isSmash = false; ball.isFurious = false; ball.curve = 0f; ball.emberTimer = 0f
+        ball.ghostTimer = 0f; ball.zigzagTimer = 0f; ball.zigzagPhase = 0f; ball.lastHitBy = 0
         clearTrail()
         rally = 0; shake = 0f; hitStop = 0f
         resetOrb()
@@ -1105,7 +1088,8 @@ class PongEngine(
     private fun serve() {
         val angle = randRange(-GameConstants.SERVE_MAX_ANGLE, GameConstants.SERVE_MAX_ANGLE)
         ball.speed = ball.baseSpeed
-        ball.isSmash = false; ball.isFurious = false; ball.curve = 0f; ball.lastHitBy = 0
+        ball.isSmash = false; ball.isFurious = false; ball.curve = 0f
+        ball.ghostTimer = 0f; ball.zigzagTimer = 0f; ball.zigzagPhase = 0f; ball.lastHitBy = 0
         ball.vx = serveDir * cos(angle) * ball.speed
         ball.vy = sin(angle) * ball.speed
         state = GameState.PLAYING
@@ -1216,7 +1200,6 @@ class PongEngine(
 
     private fun getActiveAiConfig(): AiConfig {
         return when (mode) {
-            GameMode.TOURNAMENT -> GameCatalog.TOURNAMENT_ROUNDS[tournament.currentRound.coerceIn(0, 3)].ai
             GameMode.SURVIVAL -> {
                 val lvl = max(0, survivalLevel - 1)
                 survivalAiCfg.maxSpeed = min(960f, 340f + lvl * 55f)
@@ -1311,7 +1294,7 @@ class PongEngine(
     }
 
     // ==========================================================
-    //  Orbes de Poder (8 tipos)
+    //  Orbes de Poder (14 tipos)
     // ==========================================================
     private fun setPaddleHeight(p: PaddleState, targetH: Float) {
         val center = p.y + p.h * 0.5f
@@ -1357,6 +1340,64 @@ class PongEngine(
                 if (prev < 100f && collector.power >= 100f) callbacks.onPlaySfx(SfxEvent.POWER_READY)
                 if (collector === player) grantRewards(8, 10, trackMatch = true)
             }
+            "overdrive" -> {
+                val prev = collector.power
+                collector.power = 100f
+                callbacks.onPowerBarsChanged()
+                if (prev < 100f) callbacks.onPlaySfx(SfxEvent.POWER_READY)
+            }
+            "slowmo" -> {
+                val curDirX = if (ball.vx >= 0f) 1f else -1f
+                val angle = atan2(ball.vy, max(1f, abs(ball.vx)))
+                ball.speed = max(300f, ball.speed * 0.65f)
+                ball.isFurious = false
+                ball.isSmash = false
+                ball.curve = 0f
+                ball.zigzagTimer = 0f
+                ball.vx = curDirX * cos(angle) * ball.speed
+                ball.vy = sin(angle) * ball.speed
+            }
+            "phantom" -> {
+                ball.ghostTimer = GameConstants.ORB_GHOST_DURATION
+            }
+            "warp" -> {
+                spawnRing(ball.x, ball.y, 56f, 0xFF2DD4BF.toInt(), 0.28f)
+                val oldY = ball.y
+                var newY = randRange(75f, GameConstants.H - 75f)
+                if (abs(newY - oldY) < 140f) {
+                    newY = if (oldY > GameConstants.H * 0.5f) randRange(75f, GameConstants.H * 0.34f)
+                    else randRange(GameConstants.H * 0.66f, GameConstants.H - 75f)
+                }
+                ball.y = newY
+                val dir = if (collector === player) 1f else -1f
+                val angle = randRange(-0.42f, 0.42f)
+                ball.vx = dir * cos(angle) * ball.speed
+                ball.vy = sin(angle) * ball.speed
+                clearTrail()
+                spawnRing(ball.x, ball.y, 64f, 0xFF2DD4BF.toInt(), 0.32f)
+                spawnSparks(ball.x, ball.y, dir, 14, GameConstants.COLOR_IDX_ACCENT, 1.25f)
+                ai.thinkTimer = 0f
+                shake = max(shake, 5.5f)
+            }
+            "vortex" -> {
+                ball.zigzagTimer = GameConstants.ORB_ZIGZAG_DURATION
+                ball.zigzagPhase = 0f
+                val kick = if (ball.y > GameConstants.H * 0.5f) -140f else 140f
+                ball.vy = (ball.vy + kick).coerceIn(-ball.speed * 0.72f, ball.speed * 0.72f)
+                val vxMag = sqrt(max(1f, ball.speed * ball.speed - ball.vy * ball.vy))
+                ball.vx = (if (ball.vx >= 0f) 1f else -1f) * vxMag
+            }
+            "siphon" -> {
+                rival.freezeTimer = max(rival.freezeTimer, GameConstants.ORB_SIPHON_FREEZE_DURATION)
+                if (rival.power > 0f) {
+                    rival.power = max(0f, rival.power - 40f)
+                }
+                val prev = collector.power
+                collector.power = min(100f, collector.power + 35f)
+                callbacks.onPowerBarsChanged()
+                if (prev < 100f && collector.power >= 100f) callbacks.onPlaySfx(SfxEvent.POWER_READY)
+                if (collector === player) grantRewards(5, 6, trackMatch = true)
+            }
         }
     }
 
@@ -1371,6 +1412,8 @@ class PongEngine(
         }
         if (player.freezeTimer > 0f) player.freezeTimer = max(0f, player.freezeTimer - dt)
         if (ai.freezeTimer > 0f) ai.freezeTimer = max(0f, ai.freezeTimer - dt)
+        if (ball.ghostTimer > 0f) ball.ghostTimer = max(0f, ball.ghostTimer - dt)
+        if (ball.zigzagTimer > 0f) ball.zigzagTimer = max(0f, ball.zigzagTimer - dt)
 
         if (!areOrbsEnabledForMode(mode)) {
             orb.active = false
@@ -1409,6 +1452,9 @@ class PongEngine(
                 storage.saveRecords(records)
                 grantRewards(1, 3, trackMatch = true)
                 advanceDailyMission("orbs", 1)
+                if (orb.type == "warp" || orb.type == "phantom" || orb.type == "vortex" || orb.type == "siphon") {
+                    advanceDailyMission("specialOrbs", 1)
+                }
                 checkTrophies(notify = true)
             }
 
@@ -1519,12 +1565,14 @@ class PongEngine(
             ball.isFurious = false; ball.isSmash = false; ball.curve = 0f
         }
 
+        ball.zigzagTimer = 0f
         ball.vx = dir * cos(angle) * ball.speed
         ball.vy = sin(angle) * ball.speed
         ball.x = if (dir > 0f) p.x + p.w + GameConstants.BALL_R else p.x - GameConstants.BALL_R
 
         rally++
         advanceDailyMission("rally", rally)
+        if (rally == 10) advanceDailyMission("feverRally", 1)
         if (rally > records.maxRally) {
             records.maxRally = rally
             storage.saveRecords(records)
@@ -1586,6 +1634,14 @@ class PongEngine(
                 val vxMag = sqrt(max(1f, ball.speed * ball.speed - ball.vy * ball.vy))
                 ball.vx = (if (ball.vx >= 0f) 1f else -1f) * vxMag
             }
+            if (ball.zigzagTimer > 0f) {
+                ball.zigzagPhase += sdt * 16f
+                ball.vy += cos(ball.zigzagPhase) * 980f * sdt
+                val maxVy = ball.speed * 0.78f
+                ball.vy = ball.vy.coerceIn(-maxVy, maxVy)
+                val vxMag = sqrt(max(1f, ball.speed * ball.speed - ball.vy * ball.vy))
+                ball.vx = (if (ball.vx >= 0f) 1f else -1f) * vxMag
+            }
 
             ball.x += ball.vx * sdt
             ball.y += ball.vy * sdt
@@ -1616,7 +1672,7 @@ class PongEngine(
                 player.shield = false
                 ball.x = 8f + GameConstants.BALL_R
                 ball.speed = ball.baseSpeed
-                ball.isFurious = false; ball.isSmash = false; ball.curve = 0f
+                ball.isFurious = false; ball.isSmash = false; ball.curve = 0f; ball.zigzagTimer = 0f
                 ball.vx = max(abs(ball.vx), ball.speed)
                 ball.lastHitBy = 1
                 hitStop = 0.04f; shake = max(shake, 8.5f)
@@ -1630,7 +1686,7 @@ class PongEngine(
                 ai.shield = false
                 ball.x = GameConstants.W - 8f - GameConstants.BALL_R
                 ball.speed = ball.baseSpeed
-                ball.isFurious = false; ball.isSmash = false; ball.curve = 0f
+                ball.isFurious = false; ball.isSmash = false; ball.curve = 0f; ball.zigzagTimer = 0f
                 ball.vx = -max(abs(ball.vx), ball.speed)
                 ball.lastHitBy = 2
                 hitStop = 0.04f; shake = max(shake, 8.5f)
@@ -1664,14 +1720,16 @@ class PongEngine(
     private fun registerSurvivalHit(isBonus: Boolean) {
         survivalHits += 1
         advanceDailyMission("survivalRun", survivalHits)
+        advanceDailyMission("survivalTotal", 1)
         grantRewards(if (isBonus) 2 else 0, if (isBonus) 4 else 1, trackMatch = true)
         val brokeRecord = commitSurvivalRecord()
         val nextLevel = survivalHits / GameConstants.SURVIVAL_HITS_PER_LEVEL + 1
         val leveledUp = nextLevel > survivalLevel
         if (leveledUp) {
             survivalLevel = nextLevel
+            advanceDailyMission("survivalLevel", survivalLevel)
             callbacks.onPlaySfx(SfxEvent.LEVEL_UP)
-            spawnCallout("IA NIVEL $survivalLevel · ¡MÁS RÁPIDA!", GameConstants.W / 2f, 76f, 0xFFFB923C.toInt(), 1.15f)
+            spawnCallout("MACHINE NIVEL $survivalLevel · ¡MÁS RÁPIDA!", GameConstants.W / 2f, 76f, 0xFFFB923C.toInt(), 1.15f)
             spawnSparks(ai.x, ai.y + ai.h / 2f, -1f, 14, GameConstants.COLOR_IDX_SMASH_ORANGE, 1.2f)
             callbacks.onUiChanged()
         }
@@ -1682,11 +1740,12 @@ class PongEngine(
         if (mode == GameMode.SURVIVAL) {
             if (playerScored) {
                 registerSurvivalHit(isBonus = true)
+                advanceDailyMission("machineBeat", 1)
                 callbacks.onPlaySfx(SfxEvent.SCORE_PLAYER)
                 shake = 8f
                 spawnSparks(GameConstants.W, ball.y, -1f, 18, GameConstants.COLOR_IDX_PLAYER, 1.4f)
                 spawnRing(GameConstants.W - 8f, ball.y, 70f, activeSkin.playerColor, 0.32f)
-                spawnCallout("¡IA SUPERADA! +1", GameConstants.W / 2f, GameConstants.H / 2f - 48f, activeSkin.playerColor, 0.95f)
+                spawnCallout("¡MACHINE SUPERADA! +1", GameConstants.W / 2f, GameConstants.H / 2f - 48f, activeSkin.playerColor, 0.95f)
                 serveDir = -1
                 startCountdownInternal(GameConstants.SURVIVAL_RESERVE_COUNTDOWN, preserveSurvivalSpeed = true)
             } else {
@@ -1721,8 +1780,7 @@ class PongEngine(
 
         val winnerScore = if (playerScored) scorePlayer else scoreAi
         if (winnerScore >= winScore) {
-            if (mode == GameMode.TOURNAMENT) handleTournamentMatchEnd(playerScored)
-            else endMatch(playerScored)
+            endMatch(playerScored)
             return
         }
 
@@ -1733,73 +1791,6 @@ class PongEngine(
     private fun formatRewardsStrip(): String? {
         if (matchCoins <= 0 && matchXp <= 0) return null
         return "+$matchCoins ◈ · +$matchXp XP · NV. ${profile.level} (${profile.xp}/${GameConstants.xpForLevel(profile.level)})"
-    }
-
-    private fun handleTournamentMatchEnd(playerWon: Boolean) {
-        val round = GameCatalog.TOURNAMENT_ROUNDS[tournament.currentRound.coerceIn(0, 3)]
-        if (playerWon) {
-            tournament.completedRounds[round.index] = true
-            val unlockedNow = if (round.unlockSkinId != null && unlockSkinInternal(round.unlockSkinId)) round.unlockSkinId else null
-            lastUnlockedSkinId = unlockedNow
-            advanceDailyMission("tourneyWin", 1)
-
-            if (round.index < GameCatalog.TOURNAMENT_ROUNDS.lastIndex) {
-                tournament.currentRound = round.index + 1
-                storage.saveTournament(tournament)
-                recordOnePlayerMatchOutcome(true, scoreAi)
-                callbacks.onPlaySfx(if (unlockedNow != null) SfxEvent.MATCH_UNLOCK else SfxEvent.WIN)
-                openTournamentIntermissionInternal(fromVictory = true, newlyUnlockedSkinId = unlockedNow)
-                return
-            }
-
-            tournament.tournamentsWon += 1
-            tournament.currentRound = 0
-            for (i in tournament.completedRounds.indices) tournament.completedRounds[i] = false
-            storage.saveTournament(tournament)
-            records.tournamentsWon = max(records.tournamentsWon + 1, tournament.tournamentsWon)
-            advanceDailyMission("tourneyFull", 1)
-            grantRewards(60, 90, trackMatch = true)
-            recordOnePlayerMatchOutcome(true, scoreAi)
-            tournamentChampionRun = true
-
-            state = GameState.GAMEOVER
-            clearActiveTouches(); clearCallouts(); clearRings(); resetBall(false); clearParticles()
-            lastGameOverInfo = GameOverInfo(
-                title = "¡GRAN CAMPEÓN!",
-                titleStyle = "record",
-                scoreText = "$scorePlayer — $scoreAi",
-                rewardsText = formatRewardsStrip(),
-                unlockBannerText = unlockedNow?.let { "★ SKIN DESBLOQUEADA: ${GameCatalog.getSkin(it).name.uppercase()}" },
-                detailText = "Conquistaste las 4 arenas · Títulos ganados: ${tournament.tournamentsWon}",
-                primaryBtnText = "NUEVO TORNEO",
-                extraBtnText = "TIENDA / SKINS"
-            )
-            callbacks.onPlaySfx(if (unlockedNow != null) SfxEvent.MATCH_UNLOCK else SfxEvent.WIN)
-            syncLoopAndMusic()
-            callbacks.onPowerBarsChanged()
-            callbacks.onUiChanged()
-            callbacks.onStaticRenderNeeded()
-            return
-        }
-
-        recordOnePlayerMatchOutcome(false, scoreAi)
-        state = GameState.GAMEOVER
-        clearActiveTouches(); clearCallouts(); clearRings(); resetBall(false); clearParticles()
-        lastGameOverInfo = GameOverInfo(
-            title = "ELIMINADO",
-            titleStyle = "lose",
-            scoreText = "$scorePlayer — $scoreAi",
-            rewardsText = formatRewardsStrip(),
-            unlockBannerText = null,
-            detailText = "Caíste en ${round.stageName} (Ronda ${round.index + 1}/4) ante ${round.rivalName}",
-            primaryBtnText = "REINTENTAR RONDA",
-            extraBtnText = if (tournament.currentRound > 0) "NUEVO TORNEO" else null
-        )
-        callbacks.onPlaySfx(SfxEvent.LOSE)
-        syncLoopAndMusic()
-        callbacks.onPowerBarsChanged()
-        callbacks.onUiChanged()
-        callbacks.onStaticRenderNeeded()
     }
 
     private fun endMatch(playerWon: Boolean) {
@@ -1828,7 +1819,7 @@ class PongEngine(
                 scoreText = "$scorePlayer — $scoreAi",
                 rewardsText = formatRewardsStrip(),
                 unlockBannerText = null,
-                detailText = null,
+                detailText = "Rival Cyborg: $currentRivalName · ${difficulty.label}",
                 primaryBtnText = "REVANCHA",
                 extraBtnText = null
             )
@@ -1855,7 +1846,7 @@ class PongEngine(
             scoreText = "$survivalHits $hitsWord",
             rewardsText = formatRewardsStrip(),
             unlockBannerText = null,
-            detailText = "IA Nivel $survivalLevel · Récord: $survivalBest",
+            detailText = "MACHINE Nivel $survivalLevel · Arena: Núcleo Máquina · Récord: $survivalBest",
             primaryBtnText = "REINTENTAR",
             extraBtnText = null
         )
@@ -1986,9 +1977,9 @@ class PongEngine(
         val chosen = mutableListOf<DailyMission>()
         val usedMetrics = mutableSetOf<String>()
 
-        // Escala fuerte de dificultad conforme sube el Tier (+40% por cada tanda superada)
-        val tierMult = 1.0f + (safeTier - 1) * 0.40f
-        val peakAdd = (safeTier - 1) * 3
+        // Escala fuerte de dificultad conforme sube el Tier (+45% por cada tanda superada)
+        val tierMult = 1.0f + (safeTier - 1) * 0.45f
+        val peakAdd = (safeTier - 1) * 4
 
         for (rank in 1..GameConstants.DAILY_MISSION_COUNT) {
             val rankCandidates = GameCatalog.MISSION_POOL.filter { it.difficultyRank == rank }
@@ -2040,6 +2031,16 @@ class PongEngine(
         val c = Calendar.getInstance()
         c.add(Calendar.DAY_OF_YEAR, -1)
         return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+
+    private fun pickRandomCyborgRival(): String {
+        val pool = GameCatalog.CYBORG_RIVALS
+        if (pool.size <= 1) return pool.firstOrNull() ?: "VEX-09"
+        var chosen = pool[rng.nextInt(pool.size)]
+        if (chosen == currentRivalName) {
+            chosen = pool[(pool.indexOf(chosen) + 1 + rng.nextInt(pool.size - 1)) % pool.size]
+        }
+        return chosen
     }
 
     private fun randRange(minVal: Float, maxVal: Float): Float = minVal + rng.nextFloat() * (maxVal - minVal)

@@ -4,9 +4,12 @@ import android.graphics.*
 import com.arcade.pingpong.model.GameCatalog
 import com.arcade.pingpong.model.GameConstants
 import com.arcade.pingpong.model.SkinTheme
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Caché lazy de Bitmaps pre-renderizados fuera del bucle de juego (cero BlurMaskFilter en tiempo real).
@@ -36,8 +39,22 @@ class SkinAssetCache {
         val midColors = intArrayOf(0xA622D3EE.toInt(), 0xA6A78BFA.toInt(), 0xA6F472B6.toInt(), 0xA6FACC15.toInt())
         buildCustomTrailBitmap(0xE6FFFFFF.toInt(), midColors[i], midColors[i] and 0x00FFFFFF, "radial")
     }
+    private val rainbowTrails = Array(6) { i ->
+        val midColors = intArrayOf(
+            0xB322D3EE.toInt(), 0xB3A3E635.toInt(), 0xB3FACC15.toInt(),
+            0xB3FB923C.toInt(), 0xB3F472B6.toInt(), 0xB3A855F7.toInt()
+        )
+        buildCustomTrailBitmap(0xF2FFFFFF.toInt(), midColors[i], midColors[i] and 0x00FFFFFF, "radial")
+    }
 
     init {
+        customTrails["ember"] = buildCustomTrailBitmap(0xFAFEF08A.toInt(), 0xADF97316.toInt(), 0x00EF4444, "radial")
+        customTrails["sakura_trail"] = buildCustomTrailBitmap(0xFAFFF1F2.toInt(), 0xB3F9A8D4.toInt(), 0x00F472B6, "petal")
+        customTrails["cyber_ring"] = buildCustomTrailBitmap(0xFAA5F3FC.toInt(), 0xFF06B6D4.toInt(), 0x0006B6D4, "ring")
+        customTrails["emerald_code"] = buildCustomTrailBitmap(0xFFDCFCE7.toInt(), 0xFF10B981.toInt(), 0x0010B981, "pixel_hollow")
+        customTrails["ruby_flare"] = buildCustomTrailBitmap(0xFFFFE4E6.toInt(), 0xCCF43F5E.toInt(), 0x00DC2626, "diamond")
+        customTrails["void_nova"] = buildCustomTrailBitmap(0xFF09061A.toInt(), 0xFF7C3AED.toInt(), 0xA838BDF8.toInt(), "void")
+        customTrails["quantum_star"] = buildCustomTrailBitmap(0xFFFFFFFF.toInt(), 0xD92DD4BF.toInt(), 0x8C8B5CF6.toInt(), "star")
         customTrails["gold"] = buildCustomTrailBitmap(0xFAFEF9C3.toInt(), 0x99FACC15.toInt(), 0x00F59E0B, "radial")
         customTrails["frost"] = buildCustomTrailBitmap(0xFAFFFFFF.toInt(), 0x9938BDF8.toInt(), 0x0038BDF8, "radial")
         customTrails["venom"] = buildCustomTrailBitmap(0xFAECFCCB.toInt(), 0x9E22C55E.toInt(), 0x0022C55E, "radial")
@@ -75,6 +92,7 @@ class SkinAssetCache {
 
     fun getCustomTrailBitmap(trailId: String, slotIdx: Int, fallback: Bitmap): Bitmap {
         if (trailId == "prism") return prismTrails[slotIdx and 3]
+        if (trailId == "rainbow_flux") return rainbowTrails[(slotIdx and 0x7FFFFFFF) % rainbowTrails.size]
         return customTrails[trailId] ?: fallback
     }
 
@@ -92,6 +110,7 @@ class SkinAssetCache {
         for (b in customTrails.values) b.recycle()
         customTrails.clear()
         for (b in prismTrails) b.recycle()
+        for (b in rainbowTrails) b.recycle()
     }
 
     private fun createOffscreen(logicalW: Float, logicalH: Float): Pair<Bitmap, Canvas> {
@@ -339,6 +358,291 @@ class SkinAssetCache {
                 fillPaint.color = 0x8CF59E0B.toInt(); g.drawRect(0f, 0f, W, 3f, fillPaint)
                 fillPaint.color = 0x80FEF08A.toInt(); g.drawRect(0f, H - 3f, W, H, fillPaint)
             }
+            "glacier" -> {
+                fillPaint.shader = RadialGradient(
+                    W / 2f, H / 2f, 540f,
+                    intArrayOf(0xFF0D2E4B.toInt(), 0xFF081F36.toInt(), 0xFF051322.toInt()),
+                    floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
+                )
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+                fillPaint.shader = null
+
+                strokePaint.color = 0x147DD3FC; strokePaint.strokeWidth = 1f
+                var i = -H
+                while (i < W) {
+                    g.drawLine(i, 0f, i + H, H, strokePaint)
+                    g.drawLine(i + H, 0f, i, H, strokePaint)
+                    i += 80f
+                }
+                strokePaint.color = 0x4D7DD3FC; strokePaint.strokeWidth = 2f
+                drawRegularPolygon(g, W / 2f, H / 2f, 84f, 6, 0f, strokePaint)
+                strokePaint.color = 0x59E0F2FE; strokePaint.strokeWidth = 1.6f
+                drawRegularPolygon(g, W / 2f, H / 2f, 50f, 6, (PI / 6.0).toFloat(), strokePaint)
+                strokePaint.color = 0x33BAE6FD; strokePaint.strokeWidth = 1.5f
+                for (k in 0 until 6) {
+                    val a = k * (PI / 3.0)
+                    g.drawLine(
+                        W / 2f + cos(a).toFloat() * 18f, H / 2f + sin(a).toFloat() * 18f,
+                        W / 2f + cos(a).toFloat() * 82f, H / 2f + sin(a).toFloat() * 82f, strokePaint
+                    )
+                }
+                drawDashedCenter(g, W, H, 0x5CE0F2FE, 3f, 14f, 14f)
+                fillPaint.color = 0x8C7DD3FC.toInt(); g.drawRect(0f, 0f, W, 3f, fillPaint)
+                fillPaint.color = 0x8CA5B4FC.toInt(); g.drawRect(0f, H - 3f, W, H, fillPaint)
+            }
+            "toxic" -> {
+                fillPaint.shader = RadialGradient(
+                    W / 2f, H / 2f, 520f,
+                    intArrayOf(0xFF152512.toInt(), 0xFF0C150A.toInt(), 0xFF070C06.toInt()),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                )
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+                fillPaint.shader = null
+
+                strokePaint.color = 0x16A3E635; strokePaint.strokeWidth = 1.2f
+                val hexR = 38f
+                val stepX = hexR * 3f
+                val stepY = hexR * 1.732f
+                var row = 0
+                var hy = 0f
+                while (hy <= H + hexR) {
+                    var hx = if (row % 2 == 0) 0f else hexR * 1.5f
+                    while (hx <= W + hexR) {
+                        drawRegularPolygon(g, hx, hy, hexR, 6, 0f, strokePaint)
+                        hx += stepX
+                    }
+                    hy += stepY
+                    row++
+                }
+                val bioRect = RectF(W / 2f - 78f, H / 2f - 78f, W / 2f + 78f, H / 2f + 78f)
+                strokePaint.color = 0x5CA3E635; strokePaint.strokeWidth = 4f
+                for (seg in 0 until 3) {
+                    g.drawArc(bioRect, seg * 120f + 16f, 82f, false, strokePaint)
+                }
+                strokePaint.color = 0x4FC084FC; strokePaint.strokeWidth = 2f
+                g.drawCircle(W / 2f, H / 2f, 44f, strokePaint)
+                drawDashedCenter(g, W, H, 0x5CA3E635, 3f, 16f, 14f)
+                fillPaint.color = 0x94A3E635.toInt(); g.drawRect(0f, 0f, W, 3.5f, fillPaint)
+                fillPaint.color = 0x8CC084FC.toInt(); g.drawRect(0f, H - 3.5f, W, H, fillPaint)
+            }
+            "nebula" -> {
+                fillPaint.color = 0xFF09061A.toInt()
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+
+                fillPaint.shader = RadialGradient(W * 0.28f, H * 0.36f, 360f, 0x389333EA, 0x009333EA, Shader.TileMode.CLAMP)
+                g.drawRect(0f, 0f, W, H, fillPaint)
+                fillPaint.shader = RadialGradient(W * 0.74f, H * 0.65f, 360f, 0x30EC4899, 0x00EC4899, Shader.TileMode.CLAMP)
+                g.drawRect(0f, 0f, W, H, fillPaint)
+                fillPaint.shader = null
+
+                for (s in 0 until 54) {
+                    val sx = ((s * 173 + 37) % (W.toInt() - 40)) + 20f
+                    val sy = ((s * 97 + 29) % (H.toInt() - 40)) + 20f
+                    val sr = if (s % 7 == 0) 2.2f else if (s % 3 == 0) 1.5f else 1.0f
+                    fillPaint.color = when (s % 4) {
+                        0 -> 0x99F3E8FF.toInt()
+                        1 -> 0x7393C5FD
+                        2 -> 0x73F9A8D4
+                        else -> 0x59FFFFFF
+                    }
+                    g.drawCircle(sx, sy, sr, fillPaint)
+                }
+
+                val orbitRect = RectF(W / 2f - 110f, H / 2f - 48f, W / 2f + 110f, H / 2f + 48f)
+                strokePaint.strokeWidth = 1.8f
+                g.save()
+                g.rotate(-24f, W / 2f, H / 2f)
+                strokePaint.color = 0x4FC084FC; g.drawOval(orbitRect, strokePaint)
+                g.rotate(48f, W / 2f, H / 2f)
+                strokePaint.color = 0x47F472B6; g.drawOval(orbitRect, strokePaint)
+                g.restore()
+                strokePaint.color = 0x4060A5FA; strokePaint.strokeWidth = 2f
+                g.drawCircle(W / 2f, H / 2f, 26f, strokePaint)
+
+                drawDashedCenter(g, W, H, 0x4FD8B4FE, 3f, 12f, 16f)
+                fillPaint.color = 0x8CC084FC.toInt(); g.drawRect(0f, 0f, W, 3f, fillPaint)
+                fillPaint.color = 0x8CF472B6.toInt(); g.drawRect(0f, H - 3f, W, H, fillPaint)
+            }
+            "arcade84" -> {
+                fillPaint.color = 0xFF060711.toInt()
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+
+                // Líneas CRT sutiles
+                strokePaint.color = 0x103B82F6; strokePaint.strokeWidth = 1f
+                var sy = 4f
+                while (sy < H) { g.drawLine(0f, sy, W, sy, strokePaint); sy += 8f }
+
+                // Marco doble de cabina arcade
+                strokePaint.color = 0x473B82F6; strokePaint.strokeWidth = 2f
+                g.drawRect(14f, 14f, W - 14f, H - 14f, strokePaint)
+                strokePaint.color = 0x38EF4444; strokePaint.strokeWidth = 1.5f
+                g.drawRect(22f, 22f, W - 22f, H - 22f, strokePaint)
+
+                // Octágono central y cheurones dorados
+                strokePaint.color = 0x59FACC15; strokePaint.strokeWidth = 2.5f
+                drawRegularPolygon(g, W / 2f, H / 2f, 76f, 8, (PI / 8.0).toFloat(), strokePaint)
+                strokePaint.color = 0x473B82F6; strokePaint.strokeWidth = 2f
+                drawRegularPolygon(g, W / 2f, H / 2f, 48f, 8, (PI / 8.0).toFloat(), strokePaint)
+
+                strokePaint.color = 0x6BFACC15; strokePaint.strokeWidth = 3f
+                g.drawLine(32f, 52f, 32f, 32f, strokePaint); g.drawLine(32f, 32f, 52f, 32f, strokePaint)
+                g.drawLine(32f, H - 52f, 32f, H - 32f, strokePaint); g.drawLine(32f, H - 32f, 52f, H - 32f, strokePaint)
+                g.drawLine(W - 52f, 32f, W - 32f, 32f, strokePaint); g.drawLine(W - 32f, 32f, W - 32f, 52f, strokePaint)
+                g.drawLine(W - 52f, H - 32f, W - 32f, H - 32f, strokePaint); g.drawLine(W - 32f, H - 32f, W - 32f, H - 52f, strokePaint)
+
+                drawDashedCenter(g, W, H, 0x66FACC15, 4f, 16f, 14f)
+                fillPaint.color = 0x993B82F6.toInt(); g.drawRect(0f, 0f, W, 3.5f, fillPaint)
+                fillPaint.color = 0x99EF4444.toInt(); g.drawRect(0f, H - 3.5f, W, H, fillPaint)
+            }
+            "bloodmoon" -> {
+                fillPaint.shader = RadialGradient(
+                    W / 2f, H / 2f, 520f,
+                    intArrayOf(0xFF280610.toInt(), 0xFF17040A.toInt(), 0xFF0E0206.toInt()),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                )
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+
+                strokePaint.color = 0x12F43F5E; strokePaint.strokeWidth = 1f
+                var d = -H
+                while (d < W) { g.drawLine(d, H, d + H, 0f, strokePaint); d += 56f }
+
+                // Corona solar-lunar carmesí + disco de eclipse
+                fillPaint.shader = RadialGradient(
+                    W / 2f, H / 2f, 118f,
+                    intArrayOf(0x73DC2626, 0x4FF43F5E, 0x1AF43F5E, 0x00F43F5E),
+                    floatArrayOf(0.55f, 0.68f, 0.85f, 1f), Shader.TileMode.CLAMP
+                )
+                g.drawCircle(W / 2f, H / 2f, 118f, fillPaint)
+                fillPaint.shader = null
+                fillPaint.color = 0xFF130408.toInt()
+                g.drawCircle(W / 2f, H / 2f, 70f, fillPaint)
+                strokePaint.color = 0x8CF43F5E.toInt(); strokePaint.strokeWidth = 2.5f
+                g.drawCircle(W / 2f, H / 2f, 71f, strokePaint)
+
+                drawDashedCenter(g, W, H, 0x52FDA4AF, 3f, 14f, 16f)
+                fillPaint.color = 0x99F43F5E.toInt(); g.drawRect(0f, 0f, W, 3f, fillPaint)
+                fillPaint.color = 0x8CFDA4AF.toInt(); g.drawRect(0f, H - 3f, W, H, fillPaint)
+            }
+            "quantum" -> {
+                fillPaint.shader = LinearGradient(
+                    0f, 0f, W, H,
+                    intArrayOf(0xFF050A1C.toInt(), 0xFF040714.toInt(), 0xFF110724.toInt()),
+                    floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+                )
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+                fillPaint.shader = null
+
+                // Ondas sinusoidales cuánticas entrelazadas
+                val wave1 = Path()
+                val wave2 = Path()
+                var wx = 0f
+                while (wx <= W) {
+                    val phase = (wx / W) * (PI * 4.0)
+                    val wy1 = H * 0.5f + sin(phase).toFloat() * 145f
+                    val wy2 = H * 0.5f - sin(phase).toFloat() * 145f
+                    if (wx == 0f) { wave1.moveTo(wx, wy1); wave2.moveTo(wx, wy2) }
+                    else { wave1.lineTo(wx, wy1); wave2.lineTo(wx, wy2) }
+                    wx += 12f
+                }
+                strokePaint.strokeWidth = 1.8f
+                strokePaint.color = 0x262DD4BF; g.drawPath(wave1, strokePaint)
+                strokePaint.color = 0x268B5CF6; g.drawPath(wave2, strokePaint)
+
+                strokePaint.color = 0x452DD4BF; strokePaint.strokeWidth = 2f
+                g.drawCircle(W / 2f, H / 2f, 92f, strokePaint)
+                strokePaint.color = 0x4A8B5CF6; strokePaint.strokeWidth = 1.8f
+                g.drawCircle(W / 2f, H / 2f, 56f, strokePaint)
+                strokePaint.color = 0x5C99F6E4; strokePaint.strokeWidth = 2f
+                drawDiamond(g, W / 2f, H / 2f, 38f, strokePaint)
+
+                drawDashedCenter(g, W, H, 0x592DD4BF, 3f, 16f, 14f)
+                fillPaint.color = 0x992DD4BF.toInt(); g.drawRect(0f, 0f, W, 3.5f, fillPaint)
+                fillPaint.color = 0x998B5CF6.toInt(); g.drawRect(0f, H - 3.5f, W, H, fillPaint)
+            }
+            GameCatalog.SURVIVAL_SKIN_ID -> {
+                // NÚCLEO MÁQUINA — Arena exclusiva de Supervivencia (reactor blindado + franjas de peligro)
+                fillPaint.shader = RadialGradient(
+                    W / 2f, H / 2f, 540f,
+                    intArrayOf(0xFF1F1013.toInt(), 0xFF120C0E.toInt(), 0xFF0A080A.toInt()),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                )
+                g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
+
+                // Resplandor lateral: azul acero (Jugador) vs rojo sobrecarga (MACHINE)
+                fillPaint.shader = RadialGradient(0f, H / 2f, 280f, 0x2438BDF8, 0x0038BDF8, Shader.TileMode.CLAMP)
+                g.drawRect(0f, 0f, W / 2f, H, fillPaint)
+                fillPaint.shader = RadialGradient(W, H / 2f, 320f, 0x33EF4444, 0x00EF4444, Shader.TileMode.CLAMP)
+                g.drawRect(W / 2f, 0f, W, H, fillPaint)
+                fillPaint.shader = null
+
+                // Paneles metálicos remachados
+                strokePaint.color = 0x16F59E0B; strokePaint.strokeWidth = 1f
+                var gx = 0f; while (gx <= W) { g.drawLine(gx + 0.5f, 10f, gx + 0.5f, H - 10f, strokePaint); gx += 60f }
+                var gy = 60f; while (gy < H) { g.drawLine(0f, gy + 0.5f, W, gy + 0.5f, strokePaint); gy += 60f }
+                fillPaint.color = 0x24F59E0B
+                gx = 60f
+                while (gx < W) {
+                    gy = 60f
+                    while (gy < H) {
+                        g.drawCircle(gx, gy, 2.2f, fillPaint)
+                        gy += 60f
+                    }
+                    gx += 60f
+                }
+
+                // Reactor central de MACHINE
+                val outerCore = RectF(W / 2f - 96f, H / 2f - 96f, W / 2f + 96f, H / 2f + 96f)
+                strokePaint.color = 0x6BF59E0B; strokePaint.strokeWidth = 4.5f
+                for (seg in 0 until 4) {
+                    g.drawArc(outerCore, seg * 90f + 14f, 62f, false, strokePaint)
+                }
+                strokePaint.color = 0x73EF4444; strokePaint.strokeWidth = 2.5f
+                g.drawCircle(W / 2f, H / 2f, 62f, strokePaint)
+                strokePaint.color = 0x4DF59E0B; strokePaint.strokeWidth = 2f
+                for (t in 0 until 12) {
+                    val a = t * (PI / 6.0)
+                    g.drawLine(
+                        W / 2f + cos(a).toFloat() * 68f, H / 2f + sin(a).toFloat() * 68f,
+                        W / 2f + cos(a).toFloat() * 82f, H / 2f + sin(a).toFloat() * 82f, strokePaint
+                    )
+                }
+                strokePaint.color = 0x40EF4444; strokePaint.strokeWidth = 1.5f
+                g.drawLine(W / 2f - 118f, H / 2f, W / 2f - 36f, H / 2f, strokePaint)
+                g.drawLine(W / 2f + 36f, H / 2f, W / 2f + 118f, H / 2f, strokePaint)
+                drawDashedCenter(g, W, H, 0x6BF59E0B, 3.5f, 18f, 12f)
+
+                // Escuadras tácticas en esquinas (azul izq / rojo MACHINE der)
+                strokePaint.strokeWidth = 3f
+                strokePaint.color = 0x8038BDF8.toInt()
+                g.drawLine(18f, 56f, 18f, 22f, strokePaint); g.drawLine(18f, 22f, 56f, 22f, strokePaint)
+                g.drawLine(18f, H - 56f, 18f, H - 22f, strokePaint); g.drawLine(18f, H - 22f, 56f, H - 22f, strokePaint)
+                strokePaint.color = 0x99EF4444.toInt()
+                g.drawLine(W - 56f, 22f, W - 18f, 22f, strokePaint); g.drawLine(W - 18f, 22f, W - 18f, 56f, strokePaint)
+                g.drawLine(W - 56f, H - 22f, W - 18f, H - 22f, strokePaint); g.drawLine(W - 18f, H - 22f, W - 18f, H - 56f, strokePaint)
+
+                // Franjas diagonales industriales de peligro en muros superior e inferior
+                fillPaint.color = 0xFF141114.toInt()
+                g.drawRect(0f, 0f, W, 10f, fillPaint)
+                g.drawRect(0f, H - 10f, W, H, fillPaint)
+                val stripePath = Path()
+                fillPaint.color = 0xB8F59E0B.toInt()
+                var sx = -16f
+                while (sx < W + 16f) {
+                    stripePath.reset()
+                    stripePath.moveTo(sx, 0f); stripePath.lineTo(sx + 14f, 0f)
+                    stripePath.lineTo(sx + 4f, 10f); stripePath.lineTo(sx - 10f, 10f); stripePath.close()
+                    g.drawPath(stripePath, fillPaint)
+
+                    stripePath.reset()
+                    stripePath.moveTo(sx, H - 10f); stripePath.lineTo(sx + 14f, H - 10f)
+                    stripePath.lineTo(sx + 4f, H); stripePath.lineTo(sx - 10f, H); stripePath.close()
+                    g.drawPath(stripePath, fillPaint)
+                    sx += 28f
+                }
+                fillPaint.color = 0xCCEF4444.toInt()
+                g.drawRect(0f, 10f, W, 12f, fillPaint)
+                g.drawRect(0f, H - 12f, W, H - 10f, fillPaint)
+            }
             else -> { // neon
                 fillPaint.color = 0xFF0B0F19.toInt()
                 g.drawRect(-BG_PAD, -BG_PAD, W + BG_PAD, H + BG_PAD, fillPaint)
@@ -361,6 +665,18 @@ class SkinAssetCache {
         path.lineTo(cx + r, cy)
         path.lineTo(cx, cy + r)
         path.lineTo(cx - r, cy)
+        path.close()
+        g.drawPath(path, paint)
+    }
+
+    private fun drawRegularPolygon(g: Canvas, cx: Float, cy: Float, r: Float, sides: Int, rotRad: Float, paint: Paint) {
+        val path = Path()
+        for (i in 0 until sides) {
+            val a = rotRad + i * (2.0 * PI / sides)
+            val px = cx + cos(a).toFloat() * r
+            val py = cy + sin(a).toFloat() * r
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
         path.close()
         g.drawPath(path, paint)
     }
@@ -540,6 +856,98 @@ class SkinAssetCache {
             p.isAntiAlias = false
             p.color = colorMid; g.drawRect(4f, 4f, 18f, 18f, p)
             p.color = colorInner; g.drawRect(7f, 7f, 15f, 15f, p)
+            return bmp
+        }
+        if (style == "pixel_hollow") {
+            p.isAntiAlias = false
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2.4f
+            p.color = colorMid; g.drawRect(4f, 4f, 18f, 18f, p)
+            p.style = Paint.Style.FILL
+            p.color = colorInner; g.drawRect(8.5f, 8.5f, 13.5f, 13.5f, p)
+            return bmp
+        }
+        if (style == "ring") {
+            p.shader = RadialGradient(
+                half, half, half,
+                intArrayOf(0x0006B6D4, 0x5906B6D4, 0x0006B6D4),
+                floatArrayOf(0.35f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            g.drawCircle(half, half, half, p)
+            p.shader = null
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2.2f
+            p.color = colorMid; g.drawCircle(half, half, 7.2f, p)
+            p.style = Paint.Style.FILL
+            p.color = colorInner; g.drawCircle(half, half, 2.2f, p)
+            return bmp
+        }
+        if (style == "petal") {
+            p.shader = RadialGradient(
+                half, half, half,
+                intArrayOf(colorMid, colorFade),
+                floatArrayOf(0.25f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            g.drawCircle(half, half, half, p)
+            p.shader = null
+            g.save()
+            g.rotate(-32f, half, half)
+            p.color = colorInner
+            g.drawOval(RectF(half - 7.5f, half - 3.8f, half + 7.5f, half + 3.8f), p)
+            g.restore()
+            return bmp
+        }
+        if (style == "diamond") {
+            p.shader = RadialGradient(
+                half, half, half,
+                intArrayOf(colorMid, colorFade),
+                floatArrayOf(0.2f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            g.drawCircle(half, half, half, p)
+            p.shader = null
+            val d = Path()
+            d.moveTo(half, 3f); d.lineTo(size - 3f, half); d.lineTo(half, size - 3f); d.lineTo(3f, half); d.close()
+            p.color = colorMid; g.drawPath(d, p)
+            val core = Path()
+            core.moveTo(half, 6.5f); core.lineTo(size - 6.5f, half); core.lineTo(half, size - 6.5f); core.lineTo(6.5f, half); core.close()
+            p.color = colorInner; g.drawPath(core, p)
+            return bmp
+        }
+        if (style == "star") {
+            p.shader = RadialGradient(
+                half, half, half,
+                intArrayOf(colorMid, colorFade, 0x008B5CF6),
+                floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            g.drawCircle(half, half, half, p)
+            p.shader = null
+            val star = Path()
+            val outer = 9.2f
+            val inner = 2.8f
+            for (k in 0 until 8) {
+                val r = if (k % 2 == 0) outer else inner
+                val a = k * (PI / 4.0)
+                val sx = half + cos(a).toFloat() * r
+                val sy = half + sin(a).toFloat() * r
+                if (k == 0) star.moveTo(sx, sy) else star.lineTo(sx, sy)
+            }
+            star.close()
+            p.color = colorInner
+            g.drawPath(star, p)
+            return bmp
+        }
+        if (style == "void") {
+            p.shader = RadialGradient(
+                half, half, half,
+                intArrayOf(colorInner, colorMid, colorFade, 0x0038BDF8),
+                floatArrayOf(0f, 0.50f, 0.76f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            g.drawCircle(half, half, half, p)
             return bmp
         }
         if (style == "eclipse") {

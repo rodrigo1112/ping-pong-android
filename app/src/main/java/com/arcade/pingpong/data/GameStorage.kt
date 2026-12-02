@@ -17,19 +17,13 @@ interface GameStorage {
     fun loadEquippedSkin(): String
     fun saveEquippedSkin(skinId: String)
 
-    fun loadTournamentUseEquippedSkin(): Boolean
-    fun saveTournamentUseEquippedSkin(useEquipped: Boolean)
-
     fun loadUnlockedTrails(): MutableSet<String>
     fun saveUnlockedTrails(trails: Set<String>)
 
     fun loadEquippedTrail(): String
     fun saveEquippedTrail(trailId: String)
 
-    fun loadTournament(): TournamentProgress
-    fun saveTournament(progress: TournamentProgress)
-
-    fun loadRecords(savedTournamentsWon: Int): PlayerRecords
+    fun loadRecords(): PlayerRecords
     fun saveRecords(records: PlayerRecords)
 
     fun loadUnlockedTrophies(): MutableSet<String>
@@ -59,7 +53,6 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
 
     override fun loadSettings(): AppSettings {
         val map = mutableMapOf(
-            GameMode.TOURNAMENT to prefs.getBoolean("orbs_tournament", true),
             GameMode.VS_AI to prefs.getBoolean("orbs_vs_ai", true),
             GameMode.TWO_P to prefs.getBoolean("orbs_2p", true),
             GameMode.SURVIVAL to prefs.getBoolean("orbs_survival", false)
@@ -68,6 +61,7 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
             haptics = prefs.getBoolean("haptics", true),
             musicMuted = prefs.getBoolean("music_muted", false),
             sfxMuted = prefs.getBoolean("sfx_muted", false),
+            adminMode = prefs.getBoolean("admin_mode", false),
             powerUpsByMode = map
         )
     }
@@ -77,7 +71,7 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
             .putBoolean("haptics", settings.haptics)
             .putBoolean("music_muted", settings.musicMuted)
             .putBoolean("sfx_muted", settings.sfxMuted)
-            .putBoolean("orbs_tournament", settings.powerUpsByMode[GameMode.TOURNAMENT] ?: true)
+            .putBoolean("admin_mode", settings.adminMode)
             .putBoolean("orbs_vs_ai", settings.powerUpsByMode[GameMode.VS_AI] ?: true)
             .putBoolean("orbs_2p", settings.powerUpsByMode[GameMode.TWO_P] ?: true)
             .putBoolean("orbs_survival", settings.powerUpsByMode[GameMode.SURVIVAL] ?: false)
@@ -108,13 +102,6 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
         prefs.edit().putString("equipped_skin", skinId).apply()
     }
 
-    override fun loadTournamentUseEquippedSkin(): Boolean =
-        prefs.getBoolean("tournament_use_equipped_skin", false)
-
-    override fun saveTournamentUseEquippedSkin(useEquipped: Boolean) {
-        prefs.edit().putBoolean("tournament_use_equipped_skin", useEquipped).apply()
-    }
-
     override fun loadUnlockedTrails(): MutableSet<String> {
         val result = mutableSetOf("classic")
         val raw = prefs.getStringSet("unlocked_trails", null)
@@ -139,29 +126,10 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
         prefs.edit().putString("equipped_trail", trailId).apply()
     }
 
-    override fun loadTournament(): TournamentProgress {
-        val round = prefs.getInt("tourney_round", 0).coerceIn(0, GameCatalog.TOURNAMENT_ROUNDS.lastIndex)
-        val mask = prefs.getInt("tourney_completed_mask", 0)
-        val completed = BooleanArray(4) { i -> (mask and (1 shl i)) != 0 }
-        val won = max(0, prefs.getInt("tourney_won", 0))
-        return TournamentProgress(round, completed, won)
-    }
-
-    override fun saveTournament(progress: TournamentProgress) {
-        var mask = 0
-        for (i in progress.completedRounds.indices) {
-            if (progress.completedRounds[i]) mask = mask or (1 shl i)
-        }
-        prefs.edit()
-            .putInt("tourney_round", progress.currentRound)
-            .putInt("tourney_completed_mask", mask)
-            .putInt("tourney_won", progress.tournamentsWon)
-            .apply()
-    }
-
-    override fun loadRecords(savedTournamentsWon: Int): PlayerRecords {
+    override fun loadRecords(): PlayerRecords {
         return PlayerRecords(
-            tournamentsWon = max(savedTournamentsWon, prefs.getInt("rec_tournaments", 0)),
+            totalWins = max(0, prefs.getInt("rec_total_wins", 0)),
+            totalHardWins = max(0, prefs.getInt("rec_total_hard_wins", 0)),
             currentWinStreak = max(0, prefs.getInt("rec_cur_streak", 0)),
             bestWinStreak = max(0, prefs.getInt("rec_best_streak", 0)),
             maxRally = max(0, prefs.getInt("rec_max_rally", 0)),
@@ -173,7 +141,8 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
 
     override fun saveRecords(records: PlayerRecords) {
         prefs.edit()
-            .putInt("rec_tournaments", records.tournamentsWon)
+            .putInt("rec_total_wins", records.totalWins)
+            .putInt("rec_total_hard_wins", records.totalHardWins)
             .putInt("rec_cur_streak", records.currentWinStreak)
             .putInt("rec_best_streak", records.bestWinStreak)
             .putInt("rec_max_rally", records.maxRally)
@@ -205,7 +174,8 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
             level = max(1, prefs.getInt("prof_level", 1)),
             dailyStreak = max(0, prefs.getInt("prof_daily_streak", 0)),
             lastCompletedDay = prefs.getString("prof_last_day", "") ?: "",
-            missionTier = max(1, prefs.getInt("prof_mission_tier", 1))
+            missionTier = max(1, prefs.getInt("prof_mission_tier", 1)),
+            totalMissionsCompleted = max(0, prefs.getInt("prof_total_missions", 0))
         )
     }
 
@@ -217,6 +187,7 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
             .putInt("prof_daily_streak", profile.dailyStreak)
             .putString("prof_last_day", profile.lastCompletedDay)
             .putInt("prof_mission_tier", profile.missionTier)
+            .putInt("prof_total_missions", profile.totalMissionsCompleted)
             .apply()
     }
 
@@ -302,7 +273,7 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
                             title = o.optString("title"),
                             target = max(1, o.optInt("target", 1)),
                             reward = max(0, o.optInt("reward", 25)),
-                            difficultyRank = o.optInt("difficultyRank", i + 1).coerceIn(1, 6),
+                            difficultyRank = o.optInt("difficultyRank", i + 1).coerceIn(1, GameConstants.DAILY_MISSION_COUNT),
                             isPeak = o.optBoolean("isPeak", false),
                             progress = max(0, o.optInt("progress", 0)),
                             done = o.optBoolean("done", false)

@@ -8,6 +8,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.arcade.pingpong.engine.PaddleState
 import com.arcade.pingpong.engine.PongEngine
+import com.arcade.pingpong.model.GameCatalog
 import com.arcade.pingpong.model.GameConstants
 import com.arcade.pingpong.model.GameMode
 import com.arcade.pingpong.model.GameState
@@ -36,6 +37,8 @@ class PongSurfaceView(
     private val monoBold: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     private var lastRallyDrawn = -1
     private var cachedRallyText = ""
+    private var lastServeKey = ""
+    private var cachedServeMsg = "SAQUE HACIA TI"
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -407,6 +410,16 @@ class PongSurfaceView(
     }
 
     private fun drawBall(canvas: Canvas, sprites: SkinAssetCache.SkinSprites) {
+        val b = engine.ball
+        val ghostFactor: Float = if (b.ghostTimer > 0f) {
+            val edgeDist = min(b.x, GameConstants.W - b.x)
+            val nearPaddleBoost = ((190f - edgeDist) / 190f).coerceIn(0f, 1f) * 0.52f
+            val pulse = 0.14f + 0.14f * (0.5f + 0.5f * sin(b.ghostTimer * 16f))
+            (pulse + nearPaddleBoost).coerceIn(0.12f, 0.80f)
+        } else {
+            1f
+        }
+
         val tCount = engine.trailCount
         if (tCount > 0) {
             val startSlot = GameConstants.TRAIL_LENGTH - tCount
@@ -419,11 +432,12 @@ class PongSurfaceView(
                     1 -> trailSmashSizes[slot]
                     else -> trailSizes[slot]
                 }
-                val alpha = when (stateCode) {
+                val baseAlpha = when (stateCode) {
                     2 -> min(235, (trailAlphas[slot] * 1.85f).toInt())
                     1 -> min(255, (trailAlphas[slot] * 1.35f).toInt())
                     else -> trailAlphas[slot]
                 }
+                val alpha = (baseAlpha * ghostFactor).toInt().coerceIn(0, 255)
                 val bmp = if (stateCode > 0) {
                     sprites.trailDotSmash
                 } else {
@@ -439,26 +453,41 @@ class PongSurfaceView(
             bitmapPaint.alpha = 255
         }
 
-        val b = engine.ball
+        if (b.zigzagTimer > 0f) {
+            strokePaint.color = 0xFFA3E635.toInt()
+            strokePaint.alpha = ((165f * ghostFactor).toInt()).coerceIn(24, 200)
+            canvas.drawCircle(b.x, b.y, GameConstants.BALL_R + 7f + sin(b.zigzagPhase * 2f) * 3f, strokePaint)
+        }
+        if (b.ghostTimer > 0f) {
+            strokePaint.color = 0xFFE879F9.toInt()
+            strokePaint.alpha = (95f * ghostFactor).toInt().coerceIn(18, 120)
+            canvas.drawCircle(b.x, b.y, GameConstants.BALL_R + 5f, strokePaint)
+        }
+
         if (b.isFurious) {
             // Pelota Furiosa: 5 círculos concéntricos semitransparentes (CERO BlurMaskFilter)
             fillPaint.color = 0xFFEF4444.toInt()
-            fillPaint.alpha = 41; canvas.drawCircle(b.x, b.y, 34f, fillPaint)
-            fillPaint.alpha = 77; canvas.drawCircle(b.x, b.y, 24f, fillPaint)
+            fillPaint.alpha = (41 * ghostFactor).toInt(); canvas.drawCircle(b.x, b.y, 34f, fillPaint)
+            fillPaint.alpha = (77 * ghostFactor).toInt(); canvas.drawCircle(b.x, b.y, 24f, fillPaint)
             fillPaint.color = 0xFFF97316.toInt()
-            fillPaint.alpha = 148; canvas.drawCircle(b.x, b.y, 16.5f, fillPaint)
+            fillPaint.alpha = (148 * ghostFactor).toInt(); canvas.drawCircle(b.x, b.y, 16.5f, fillPaint)
             fillPaint.color = 0xFFFDBA74.toInt()
-            fillPaint.alpha = 224; canvas.drawCircle(b.x, b.y, 11.5f, fillPaint)
+            fillPaint.alpha = (224 * ghostFactor).toInt(); canvas.drawCircle(b.x, b.y, 11.5f, fillPaint)
             fillPaint.color = 0xFFFFFFFF.toInt()
-            fillPaint.alpha = 255; canvas.drawCircle(b.x, b.y, GameConstants.BALL_R + 1.5f, fillPaint)
+            fillPaint.alpha = (255 * ghostFactor).toInt(); canvas.drawCircle(b.x, b.y, GameConstants.BALL_R + 1.5f, fillPaint)
+            fillPaint.alpha = 255
         } else if (b.isSmash) {
             val h = SkinAssetCache.BALL_SMASH_SPRITE_HALF
             dstRect.set(b.x - h, b.y - h, b.x + h, b.y + h)
+            bitmapPaint.alpha = (255 * ghostFactor).toInt()
             canvas.drawBitmap(sprites.ballSmash, null, dstRect, bitmapPaint)
+            bitmapPaint.alpha = 255
         } else {
             val h = SkinAssetCache.BALL_SPRITE_HALF
             dstRect.set(b.x - h, b.y - h, b.x + h, b.y + h)
+            bitmapPaint.alpha = (255 * ghostFactor).toInt()
             canvas.drawBitmap(sprites.ball, null, dstRect, bitmapPaint)
+            bitmapPaint.alpha = 255
         }
     }
 
@@ -526,12 +555,17 @@ class PongSurfaceView(
 
         serveTextPaint.color = serveTextColor
         serveTextPaint.typeface = if (pixelated) monoBold else sansBold
-        val serveMsg = if (engine.mode == GameMode.TWO_P) {
-            if (engine.serveDir < 0) "SAQUE HACIA J1" else "SAQUE HACIA J2"
-        } else {
-            if (engine.serveDir < 0) "SAQUE HACIA TI" else "SAQUE HACIA LA IA"
+        val rivalKey = when {
+            engine.mode == GameMode.TWO_P -> if (engine.serveDir < 0) "J1" else "J2"
+            engine.serveDir < 0 -> "TI"
+            engine.mode == GameMode.SURVIVAL -> GameCatalog.SURVIVAL_RIVAL_NAME
+            else -> engine.currentRivalName
         }
-        canvas.drawText(serveMsg, GameConstants.W * 0.5f, GameConstants.H * 0.5f + 110f, serveTextPaint)
+        if (rivalKey != lastServeKey) {
+            lastServeKey = rivalKey
+            cachedServeMsg = "SAQUE HACIA $rivalKey"
+        }
+        canvas.drawText(cachedServeMsg, GameConstants.W * 0.5f, GameConstants.H * 0.5f + 110f, serveTextPaint)
     }
 
     // ==========================================================
